@@ -1,4 +1,4 @@
-# Modelos 3D — Pizza Master 3D
+# Modelos 3D — Old Pizza’s
 
 Os modelos abaixo são carregados localmente pelo módulo `js/city.js` usando `GLTFLoader`.
 

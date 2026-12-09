@@ -15,6 +15,7 @@ export class PlayerController {
     this.walkSpeed = 3.2;
     this.runSpeed = 5.1;
     this.eyeHeight = 1.66;
+    this.distanceTravelled = 0;
     // Nas coordenadas antigas, o jogador surgia dentro da zona de colisão do balcão de atendimento.
     // Mantemos a entrada livre e alinhada com o corredor central da cozinha.
     this.spawn = new THREE.Vector3(0, this.eyeHeight, 1.45);
@@ -92,6 +93,7 @@ export class PlayerController {
     // Resolução por eixo para permitir deslizar pelas quinas dos móveis.
     if (!this.isBlocked(nextX, this.camera.position.z)) this.camera.position.x = nextX;
     if (!this.isBlocked(this.camera.position.x, nextZ)) this.camera.position.z = nextZ;
+    this.distanceTravelled += Math.hypot(this.camera.position.x - (nextX - moveX), this.camera.position.z - (nextZ - moveZ));
     this.camera.position.y = this.eyeHeight;
   }
 

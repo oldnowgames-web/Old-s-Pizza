@@ -118,7 +118,7 @@ export function createBoxLogoTexture() {
   }
   ctx.restore();
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#5a2412'; ctx.font = 'bold 62px Georgia'; ctx.fillText('PIZZA MASTER', 256, 370);
+  ctx.fillStyle = '#5a2412'; ctx.font = 'bold 62px Georgia'; ctx.fillText('OLD PIZZA’S', 256, 370);
   ctx.fillStyle = '#a8552d'; ctx.font = 'bold 22px Arial'; ctx.fillText('FEITA COM CARINHO · FORNO A LENHA', 256, 412);
   ctx.fillStyle = '#5a2412'; ctx.font = '18px Arial'; ctx.fillText('CUIDADO · PRODUTO QUENTE', 256, 452);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;

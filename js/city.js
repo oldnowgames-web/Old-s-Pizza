@@ -237,8 +237,8 @@ function buildStreet(scene, world) {
   }
 
   // Faixa de pedestres alinhada com o caminho da pizzaria e linhas de retenção.
-  for (let i = -4; i <= 4; i++) makeBox(scene, [0.5, 0.013, 6.8], [i * 0.95, 0.014, 43.5], white);
-  for (const [x, z] of [[-3.1, 40.8], [3.1, 46.2]]) makeBox(scene, [3.4, 0.013, 0.2], [x, 0.014, z], white);
+  for (let i = -3; i <= 3; i++) makeBox(scene, [8.2, 0.013, 0.5], [0, 0.014, 43.5 + i * 0.95], white);
+  for (const [x, z] of [[-5.0, 41.7], [5.0, 45.3]]) makeBox(scene, [0.2, 0.013, 3.2], [x, 0.014, z], white);
 
   // Bueiros e remendos no asfalto para quebrar a monotonia.
   const patch = new THREE.MeshStandardMaterial({ color: 0x2b3236, roughness: 1 });
@@ -694,9 +694,9 @@ function makeBillboardTexture() {
   g.shadowBlur = 24;
   g.fillStyle = '#ffe0a2';
   g.font = 'bold 112px Georgia, serif';
-  g.fillText('PIZZA', 50, 150);
+  g.fillText('OLD', 50, 150);
   g.fillStyle = '#f3a45b';
-  g.fillText('MASTER', 50, 270);
+  g.fillText('PIZZA’S', 50, 270);
   g.shadowBlur = 0;
   g.fillStyle = '#f3d8ad';
   g.font = 'bold 36px Arial';
@@ -1077,8 +1077,8 @@ function buildStreetLife(scene, updaters, world) {
   const skins = [0xf0c8a0, 0xd8a47c, 0xa8724a, 0x7a4a30];
   const outfits = [0xb23a30, 0x2f5f9a, 0xe0c24a, 0x3a8a5a, 0x8a3f9a, 0xdedede, 0x3d3f44, 0xd9742a];
   const walkers = [];
-  const pedestrianSpawnX = [-30, -23, -16, -9, -2, 5, 12, 19, 26, 33];
-  for (let i = 0; i < 10; i++) {
+  const pedestrianSpawnX = [-30, -23, -16, -9, -2, 5, 12, 19, 26, 33, -37, 40, -44, 47];
+  for (let i = 0; i < pedestrianSpawnX.length; i++) {
     const g = new THREE.Group();
     const outfit = new THREE.MeshStandardMaterial({ color: outfits[i % outfits.length], roughness: 0.85 });
     const skin = new THREE.MeshStandardMaterial({ color: skins[i % skins.length], roughness: 0.8 });
@@ -1113,9 +1113,12 @@ function buildStreetLife(scene, updaters, world) {
     modelAssetUrl('people/woman-casual.glb'),
     modelAssetUrl('people/woman-formal.glb'),
     modelAssetUrl('people/woman-adventurer.glb'),
+    modelAssetUrl('people/punk.glb'),
+    modelAssetUrl('people/business-man.glb'),
+    modelAssetUrl('people/man.glb'),
   ];
   // Mesma ordem de peopleAssets.
-  const peopleHeights = [4.72, 4.72, 4.72, 4.73, 5.2, 1.79, 1.79];
+  const peopleHeights = [4.72, 4.72, 4.72, 4.73, 5.2, 1.79, 1.79, 1.91, 1.8, 4.72];
   const vehicleAssets = [
     modelAssetUrl('vehicles/sedan.glb'),
     modelAssetUrl('vehicles/suv.glb'),
@@ -1136,12 +1139,16 @@ function buildStreetLife(scene, updaters, world) {
     return null;
   });
 
-  Promise.all([
+  // main.js espera esta promessa antes de liberar o botão de entrar.
+  world.modelsReady = Promise.all([
     Promise.all(peopleAssets.map(loadAsset)),
     Promise.all(vehicleAssets.map(loadAsset)),
     Promise.all(treeAssets.map(loadAsset)),
   ]).then(([people, vehicles, trees]) => {
     people.forEach((asset, i) => { if (asset) asset.modelHeight = peopleHeights[i]; });
+    // O sistema de clientes reutiliza os mesmos GLBs já carregados para os pedestres.
+    // Mantemos os assets originais em cache e clonamos apenas os esqueletos por NPC.
+    world.peopleModelAssets = people.filter((asset) => asset?.scene);
     const validPeople = people.filter((asset) => asset?.scene && asset.animations?.length);
     if (validPeople.length) {
       walkers.forEach((walker, index) => {
@@ -1290,10 +1297,13 @@ function buildStreetLife(scene, updaters, world) {
     const crossing = playerPosition && playerPosition.z > 39.5 && playerPosition.z < 47.5 && Math.abs(playerPosition.x) < 6;
     for (const c of cars) {
       const ahead = (0 - c.car.position.x) * c.dir; // distância até a faixa na direção do carro
-      const pedestrianStop = crossing && ahead > 4.5 && ahead < 22;
-      const redStop = activeLight === 0 && ahead > 5 && ahead < 22;
-      const amberStop = activeLight === 1 && ahead > 7 && ahead < 13;
-      let targetSpeed = pedestrianStop || redStop || amberStop ? 0 : c.speed;
+      const pedestrianStop = crossing && ahead > 6.8 && ahead < 22;
+      const redStop = activeLight === 0 && ahead > 6.8 && ahead < 22;
+      const amberStop = activeLight === 1 && ahead > 9 && ahead < 13;
+      // Desacelera até parar antes da linha de retenção, sem invadir a faixa.
+      let targetSpeed = pedestrianStop || redStop || amberStop
+        ? Math.min(c.speed, Math.max(0, (ahead - 7.6) * 0.8))
+        : c.speed;
 
       // Mantém distância dos veículos à frente na mesma faixa e sentido.
       for (const other of cars) {

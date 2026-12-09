@@ -12,6 +12,7 @@ export class InteractionSystem {
     this.ui = ui;
     this.domElement = domElement;
     this.pizza = pizzaPreparation;
+    this.managementActionHandler = null;
 
     this.raycaster = new THREE.Raycaster();
     this.dropRaycaster = new THREE.Raycaster();
@@ -50,18 +51,19 @@ export class InteractionSystem {
       if (event.code === 'KeyE') {
         const heldType = this.held?.userData.pickup?.type;
         if (heldType === 'pizzaPeel') {
-          if (this.isOvenFocused()) this.pizza.handlePeelAtOven(this.held);
-          else if (this.pizza.dough.parent === this.held) this.pizza.tryUnloadPizzaAtFinishingStation(this.held, this.camera);
-          else if (this.pizza.isOnFinishingBoard) this.dropItem();
-          else if (!this.pizza.isInOven) this.pizza.tryLoadPizzaOnPeel(this.held, this.camera);
-          else this.ui.showToast('Leve a pá até o forno para retirar a pizza.');
+          const carrying = this.pizza.dough.parent === this.held;
+          const stillBaking = this.pizza.isInOven && this.pizza.bakeState === 'baking' && !this.pizza.ovenDoorOpen;
+          if (this.isOvenFocused() && !stillBaking) this.pizza.handlePeelAtOven(this.held);
+          else if (carrying) this.pizza.tryUnloadPizzaAtFinishingStation(this.held, this.camera);
+          else if (this.pizza.canLoadOnPeel()) this.pizza.tryLoadPizzaOnPeel(this.held, this.camera);
+          else this.dropItem();
         } else if (heldType === 'pizzaSlice') {
           if (this.currentStation?.userData?.interaction?.kind === 'pizzaBox' && this.pizza.placeSliceInBox(this.held)) {
             this.clearHeldReference();
           } else this.dropItem();
         } else if (heldType === 'deliveryBox') {
-          if (this.currentStation?.userData?.interaction?.kind === 'serviceCounter' && this.pizza.deliverBox(this.held)) {
-            this.clearHeldReference();
+          if (this.currentStation?.userData?.interaction?.kind === 'serviceCounter') {
+            if (this.pizza.deliverBox(this.held)) this.clearHeldReference();
           } else this.dropItem();
         } else if (this.held) {
           this.dropItem();
@@ -73,6 +75,13 @@ export class InteractionSystem {
           if (data.kind === 'oven') this.pizza.toggleOvenDoor();
           else if (data.kind === 'pizzaBox') this.pizza.interactWithPizzaBox();
           else if (data.kind === 'customerGate') this.ui.showToast(this.world.toggleCustomerGate() ? 'Portinhola aberta. Pode passar para o salão.' : 'Portinhola fechada.');
+          else if (data.kind === 'managementTerminal') { this.ui.nextDevice = 'pc'; this.managementActionHandler?.('open', 'overview'); }
+          else if (data.kind === 'serviceCounter' && this.counterHandler?.()) { /* atendido */ }
+          else if (data.kind === 'storageInventory') {
+            this.ui.nextDevice = /geladeira|freezer|refrigerad|congelad/i.test(Object.values(data).join(' ')) ? 'fridge' : 'stock';
+            this.managementActionHandler?.('open', 'inventory');
+          }
+          else if (data.kind === 'deliveryReceiving') this.managementActionHandler?.('receive');
           else this.ui.showToast(data.message);
         }
       }
@@ -105,6 +114,8 @@ export class InteractionSystem {
         }
       } else if (this.currentPickup) {
         this.pickUpItem(this.currentPickup);
+        // O mesmo clique que pega o ingrediente já permite arrastar e preencher.
+        this.primaryDown = this.isPaintTool(this.held?.userData.pickup?.type);
       }
     };
 
@@ -123,10 +134,27 @@ export class InteractionSystem {
       this.heldDistance = THREE.MathUtils.clamp(this.heldDistance + Math.sign(event.deltaY) * step, .55, 2.8);
     };
 
+    // Enquanto o botão estiver pressionado, o ingrediente continua sendo aplicado.
+    this.onPointerMove = (event) => {
+      if (document.pointerLockElement !== this.domElement) return;
+      if (!this.isPaintTool(this.held?.userData.pickup?.type)) return;
+      this.primaryDown = (event.buttons & 1) === 1;
+      if (!this.primaryDown) this.lastWorkLocal = null;
+    };
+    window.addEventListener('pointermove', this.onPointerMove);
+
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('pointerup', this.onPointerUp);
     this.domElement.addEventListener('pointerdown', this.onPointerDown);
     this.domElement.addEventListener('wheel', this.onWheel, { passive: false });
+  }
+
+  setManagementActionHandler(handler) {
+    this.managementActionHandler = typeof handler === 'function' ? handler : null;
+  }
+
+  isPaintTool(type) {
+    return ['sauceBowl', 'cheeseBowl', 'toppingBowl'].includes(type);
   }
 
   isWorkingTool(type) {
@@ -202,7 +230,7 @@ export class InteractionSystem {
       this.updateDropMarker(delta);
       this.setHighlight(null);
       this.currentPickup = null;
-      const stationHits = this.raycaster.intersectObjects(this.interactables, true);
+      const stationHits = this.raycaster.intersectObjects(this.interactables.filter((station) => station.visible), true);
       this.currentStation = stationHits.length ? this.findRoot(stationHits[0].object, 'interaction') : null;
       this.ui.setCrosshairActive(Boolean(this.currentStation));
       const heldType = this.held.userData.pickup?.type;
@@ -216,7 +244,7 @@ export class InteractionSystem {
     }
 
     const pickupHits = this.raycaster.intersectObjects(this.pickups, true);
-    const stationHits = this.raycaster.intersectObjects(this.interactables, true);
+    const stationHits = this.raycaster.intersectObjects(this.interactables.filter((station) => station.visible), true);
     this.currentPickup = pickupHits.length ? this.findRoot(pickupHits[0].object, 'pickup') : null;
     this.currentStation = stationHits.length ? this.findRoot(stationHits[0].object, 'interaction') : null;
 
@@ -233,7 +261,12 @@ export class InteractionSystem {
     const type = pickup?.type;
     if (this.primaryDown && this.isWorkingTool(type)) {
       const hit = this.pizza.getAimHit(this.camera);
-      if (hit && this.pizza.isInsideDough(hit.point)) {
+      // Ingredientes aceitam a mira um pouco além da borda (a pintura é limitada à
+      // massa), para o arrasto não falhar nos cantos.
+      const onDough = hit && (this.isPaintTool(type)
+        ? this.pizza.toDoughLocal(hit.point).setY(0).length() <= this.pizza.baseRadius * 1.2
+        : this.pizza.isInsideDough(hit.point));
+      if (onDough) {
         const point = hit.point.clone();
         const localPoint = this.pizza.toDoughLocal(point);
 
@@ -906,6 +939,7 @@ export class InteractionSystem {
     if (this.held) this.dropItem();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('pointermove', this.onPointerMove);
     this.domElement.removeEventListener('pointerdown', this.onPointerDown);
     this.domElement.removeEventListener('wheel', this.onWheel);
   }

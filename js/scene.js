@@ -4,6 +4,19 @@ import { FACADE, createFacade } from './facade.js';
 import { createSky } from './sky.js';
 import { createCity } from './city.js';
 
+const TERMINAL_POS = { x: -4.53, z: 3.1 };
+const RECEIVING_POS = { x: 3.1, z: 14.5 }; // frente da pizzaria, ao lado da porta
+const DELIVERY_INGREDIENTS = {
+  sauce: { name: 'Molho', icon: '🍅', color: '#f4b9a6' },
+  cheese: { name: 'Muçarela', icon: '🧀', color: '#fbe29a' },
+  pepperoni: { name: 'Pepperoni', icon: '🍕', color: '#f2b49a' },
+  calabresa: { name: 'Calabresa', icon: '🥩', color: '#efb0a0' },
+  mushroom: { name: 'Cogumelos', icon: '🍄', color: '#e6d3bd' },
+  olive: { name: 'Azeitonas', icon: '🫒', color: '#cfdca4' },
+  pepper: { name: 'Pimentão', icon: '🫑', color: '#bfe0a4' },
+  bacon: { name: 'Bacon', icon: '🥓', color: '#f0b8a0' },
+};
+
 export class PizzeriaScene {
   constructor(scene) {
     this.scene = scene;
@@ -23,6 +36,9 @@ export class PizzeriaScene {
     this.createOvenStation();
     this.createFridgeStation();
     this.createStorageShelves();
+    this.createFreezerUnit();
+    this.createManagementTerminal();
+    this.createReceivingArea();
     this.createServiceArea();
     this.createDiningArea();
     this.createCustomerGate();
@@ -33,11 +49,13 @@ export class PizzeriaScene {
     this.createRoomDetails();
     this.createLighting();
     this.time = 0;
+    this.managementDecorationGroups = new Map();
+    this.applyManagementUpgrades({ oven: 0, fridge: 0, bench: 0 });
   }
 
-  update(delta = 0, playerPosition = null) {
+  update(delta = 0, playerPosition = null, customerPositions = []) {
     this.time += delta;
-    this.updateAutomaticDoor(delta, playerPosition);
+    this.updateAutomaticDoor(delta, playerPosition, customerPositions);
     for (const part of this.exterior) part.update(delta, this.time, playerPosition);
     if (this.neonLight) {
       this.neonLight.intensity = 4 + Math.sin(this.time * 3) * .15 + (Math.sin(this.time * 23) > .985 ? -1.4 : 0);
@@ -205,11 +223,6 @@ export class PizzeriaScene {
     g.add(board);
     this.placementSurfaces.push(board);
     this.pizzaBoard = board;
-    // Pequenos potes e utensílios.
-    makeCylinder(g, .085, .09, .18, [-.85, 1.12, -.28], red, 24);
-    makeCylinder(g, .085, .09, .18, [-.85, 1.12, .05], green, 24);
-    const handle = makeCylinder(g, .025, .025, .34, [-.88, 1.22, .34], metal, 12);
-    handle.rotation.z = Math.PI / 2.7;
     this.scene.add(g);
     this.addInteractable(g, 'Bancada de preparo', 'Preparar a massa e montar pizzas', 'Abra a massa com movimentos de vai e volta; espalhe molho, queijo e coberturas por toda a pizza.', [-2.2, -1.5, 2.5, 1.35, 0, 1.0075]);
     // Superfície superior de aço e tábua: os objetos podem repousar sobre elas,
@@ -282,7 +295,7 @@ export class PizzeriaScene {
     const createBowl = (name, position, fillMaterial, type) => {
       const bowl = new THREE.Group();
       bowl.name = name;
-      const ceramic = new THREE.MeshStandardMaterial({ color: 0xe1d4bd, roughness: .38, metalness: .04 });
+      const ceramic = new THREE.MeshStandardMaterial({ color: 0xe1d4bd, roughness: .38, metalness: .04, side: THREE.DoubleSide });
       const body = new THREE.Mesh(new THREE.CylinderGeometry(.155, .12, .12, 32, 1, true), ceramic);
       body.position.y = .06;
       body.castShadow = true;
@@ -347,7 +360,7 @@ export class PizzeriaScene {
     for (const definition of toppingDefinitions) {
       const tray = new THREE.Group();
       tray.name = `Pote de ${definition.name}`;
-      const ceramic = new THREE.MeshStandardMaterial({ color: 0xd8d0c2, roughness: .42, metalness: .04 });
+      const ceramic = new THREE.MeshStandardMaterial({ color: 0xd8d0c2, roughness: .42, metalness: .04, side: THREE.DoubleSide });
       const fill = new THREE.MeshStandardMaterial({ color: definition.color, roughness: .72 });
       const dish = new THREE.Mesh(new THREE.CylinderGeometry(.093, .078, .075, 28, 1, true), ceramic);
       dish.position.y = .038;
@@ -466,7 +479,7 @@ export class PizzeriaScene {
 
   createFridgeStation() {
     const g = new THREE.Group();
-    g.position.set(4.25, 0, -.65);
+    g.position.set(4.05, 0, -2.18);
     const { steel, metal, blackMetal, glass, green } = this.materials;
     makeBox(g, [.95, 2.15, .9], [0, 1.12, 0], steel);
     makeBox(g, [.86, 1.02, .035], [0, 1.65, .47], glass);
@@ -481,7 +494,8 @@ export class PizzeriaScene {
       makeCylinder(g, .11, .11, .12, [-.23 + i * .22, .89, .16], [this.materials.cream, green, this.materials.red][i], 20);
     }
     this.scene.add(g);
-    this.addInteractable(g, 'Geladeira', 'Consultar ingredientes armazenados', 'A geladeira está abastecida para o início do expediente. O estoque funcional será adicionado depois.', [4.2, -.65, 1.25, 1.2, 0, 2.25]);
+    this.fridgeRoot = g;
+    this.addInteractable(g, 'Geladeira', 'Armazenamento refrigerado de ingredientes', 'Pressione E para consultar o estoque e a disponibilidade dos ingredientes.', [4.05, -2.18, 1.05, 1.0, 0, 2.25], 'storageInventory');
   }
 
   createStorageShelves() {
@@ -501,7 +515,234 @@ export class PizzeriaScene {
       makeCylinder(g, .087, .087, .025, [x, shelf + .3, 0], metal, 20);
     });
     this.scene.add(g);
-    this.addInteractable(g, 'Prateleiras de estoque', 'Visualizar ingredientes e utensílios', 'As prateleiras organizam os ingredientes e utensílios da pizzaria.', [-4.3, -2.55, 1.2, .85, 0, 2.35]);
+    this.addInteractable(g, 'Prateleiras de estoque', 'Visualizar ingredientes e utensílios', 'Pressione E para consultar o estoque armazenado na pizzaria.', [-4.3, -2.55, 1.2, .85, 0, 2.35], 'storageInventory');
+  }
+
+  createFreezerUnit() {
+    const group = new THREE.Group();
+    group.name = 'Freezer de armazenamento';
+    group.position.set(-4.2, 0, -1.45);
+    const { steel, metal, blackMetal, cream, orangeGlow } = this.materials;
+    makeBox(group, [.98, .92, .76], [0, .48, 0], steel, 'Corpo do freezer');
+    makeBox(group, [1.04, .09, .82], [0, .98, 0], blackMetal, 'Tampa superior do freezer');
+    makeBox(group, [.91, .035, .70], [0, 1.035, 0], metal, 'Friso da tampa');
+    makeBox(group, [.46, .035, .055], [0, .88, .405], blackMetal, 'Puxador do freezer');
+    makeBox(group, [.18, .10, .025], [.32, .70, .397], orangeGlow, 'Indicador de temperatura');
+    const label = new THREE.Mesh(
+      new THREE.PlaneGeometry(.56, .19),
+      new THREE.MeshStandardMaterial({ map: createLabelTexture('FREEZER', 'ARMAZENAMENTO'), roughness: .9 }),
+    );
+    label.position.set(-.20, .66, .396);
+    group.add(label);
+    for (const x of [-.39, .39]) {
+      makeBox(group, [.10, .11, .76], [x, .06, 0], blackMetal, 'Pé do freezer');
+    }
+    this.scene.add(group);
+    this.freezerRoot = group;
+    this.addInteractable(group, 'Freezer', 'Armazenamento de ingredientes congelados', 'Pressione E para consultar o estoque e a disponibilidade dos ingredientes.', [-4.2, -1.45, 1.05, .88, 0, 1.25], 'storageInventory');
+  }
+
+  createManagementTerminal() {
+    const group = new THREE.Group();
+    group.name = 'Terminal administrativo da pizzaria';
+    // Posição indicada pelo jogador: parede esquerda da cozinha, logo depois da divisória
+    // (z ≈ 3,3). A frente (teclado) olha para o centro da cozinha (+X).
+    group.position.set(TERMINAL_POS.x, 0, TERMINAL_POS.z);
+    group.rotation.y = Math.PI / 2;
+    const { woodDark, wood, steel, blackMetal, cream, orangeGlow } = this.materials;
+    makeBox(group, [.92, .12, .68], [0, .94, 0], woodDark, 'Tampo do terminal');
+    makeBox(group, [.78, .78, .56], [0, .43, 0], wood, 'Base do terminal');
+    makeBox(group, [.58, .43, .08], [0, 1.28, -.20], blackMetal, 'Monitor administrativo');
+    makeBox(group, [.51, .34, .018], [0, 1.29, -.153], new THREE.MeshStandardMaterial({ color: 0x1c332e, emissive: 0x1a6448, emissiveIntensity: .45, roughness: .3 }), 'Tela verde do terminal');
+    makeBox(group, [.18, .035, .13], [0, 1.06, -.10], steel, 'Base do monitor');
+    makeBox(group, [.38, .025, .15], [0, 1.015, .15], cream, 'Teclado');
+    makeBox(group, [.13, .018, .08], [.29, 1.015, .16], orangeGlow, 'Indicador do terminal');
+    for (const x of [-.34, .34]) makeBox(group, [.07, .78, .07], [x, .43, -.25], woodDark, 'Pé lateral');
+    this.scene.add(group);
+    this.managementTerminal = group;
+    this.addInteractable(group, 'Computador da pizzaria', 'Abrir administração, estoque e fornecedores', 'Pressione E para abrir o painel de administração da pizzaria.', [TERMINAL_POS.x, TERMINAL_POS.z, .92, 1.05, 0, 1.85], 'managementTerminal');
+  }
+
+  // Recebimento na frente da pizzaria, ao lado da porta: um estrado com uma caixa de papelão por
+  // ingrediente entregue, cada uma com a imagem do ingrediente na frente.
+  createReceivingArea() {
+    const group = new THREE.Group();
+    group.name = 'Área de recebimento de mercadorias';
+    group.position.set(RECEIVING_POS.x, 0, RECEIVING_POS.z);
+    const { woodDark } = this.materials;
+    const pallet = makeBox(group, [1.3, .11, .8], [0, .055, 0], woodDark, 'Estrado de recebimento');
+    pallet.castShadow = true;
+    this.deliveryBoxes = new THREE.Group();
+    group.add(this.deliveryBoxes);
+    group.visible = false;
+    this.scene.add(group);
+    this.deliveryReceivingGroup = group;
+    this.deliveryReceivingCollider = this.addCollider(RECEIVING_POS.x, RECEIVING_POS.z, 1.4, .9, 'Caixas de recebimento', 0, .8, false);
+    this.deliveryReceivingCollider.active = false;
+    this.addInteractable(group, 'Recebimento de mercadorias', 'Confirmar chegada dos fornecedores', 'Pressione E para conferir e guardar as mercadorias que chegaram.', null, 'deliveryReceiving');
+  }
+
+  // ids: lista de ingredientes entregues (ou booleano). Vazio/false esconde a área.
+  setDeliveryReady(ids) {
+    const list = Array.isArray(ids) ? ids : (ids ? ['sauce'] : []);
+    const next = list.length > 0;
+    if (this.deliveryBoxes) {
+      for (const child of [...this.deliveryBoxes.children]) {
+        this.deliveryBoxes.remove(child);
+        child.traverse((node) => {
+          node.geometry?.dispose?.();
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          mats.forEach((m) => { m?.map?.dispose?.(); m?.dispose?.(); });
+        });
+      }
+      list.slice(0, 6).forEach((id, index) => {
+        const box = this.createDeliveryBox(id);
+        const row = Math.floor(index / 3);
+        const col = index % 3;
+        box.position.set((col - 1) * .4, .11 + row * .4, row ? .0 : .08);
+        box.rotation.y = (index % 2 ? -1 : 1) * .06;
+        this.deliveryBoxes.add(box);
+      });
+    }
+    if (this.deliveryReceivingGroup) this.deliveryReceivingGroup.visible = next;
+    if (this.deliveryReceivingCollider && this.deliveryReceivingCollider.active !== next) {
+      this.deliveryReceivingCollider.active = next;
+      this.colliderRevision++;
+    }
+  }
+
+  createDeliveryBox(ingredientId) {
+    const info = DELIVERY_INGREDIENTS[ingredientId] || { name: 'Ingrediente', icon: '📦', color: '#e8d2a8' };
+    const box = new THREE.Group();
+    const cardboard = new THREE.MeshStandardMaterial({ color: 0xc89a5e, roughness: .9 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(.36, .34, .34), cardboard);
+    body.position.y = .17;
+    body.castShadow = true;
+    box.add(body);
+    const tape = new THREE.Mesh(new THREE.BoxGeometry(.06, .005, .345), new THREE.MeshStandardMaterial({ color: 0xa87a43, roughness: .8 }));
+    tape.position.y = .343;
+    box.add(tape);
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 256;
+    const g = canvas.getContext('2d');
+    g.fillStyle = '#f7ead2'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = info.color; g.fillRect(14, 14, 228, 170);
+    g.font = '120px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(info.icon, 128, 102);
+    g.fillStyle = '#3a2412'; g.font = '700 30px sans-serif';
+    g.fillText(info.name.toUpperCase(), 128, 218);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(.3, .3), new THREE.MeshBasicMaterial({ map: texture }));
+    label.position.set(0, .17, .171);
+    box.add(label);
+    return box;
+  }
+
+  clearManagementVisuals() {
+    if (!this.managementUpgradeGroup) return;
+    this.scene.remove(this.managementUpgradeGroup);
+    this.managementUpgradeGroup.traverse((node) => {
+      if (node.geometry) node.geometry.dispose();
+      if (node.material && node.material !== this.materials.steel && node.material !== this.materials.blackMetal && node.material !== this.materials.orangeGlow) {
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        materials.forEach((material) => material?.dispose?.());
+      }
+    });
+    this.managementUpgradeGroup = null;
+  }
+
+  applyManagementUpgrades(levels = {}) {
+    this.clearManagementVisuals();
+    const group = new THREE.Group();
+    group.name = 'Melhorias visuais dos equipamentos';
+    const ovenLevel = Math.max(0, Math.min(2, Number(levels.oven) || 0));
+    const fridgeLevel = Math.max(0, Math.min(2, Number(levels.fridge) || 0));
+    const benchLevel = Math.max(0, Math.min(2, Number(levels.bench) || 0));
+    if (ovenLevel > 0) {
+      const accent = new THREE.MeshStandardMaterial({ color: ovenLevel > 1 ? 0xc6d1d1 : 0x858e90, metalness: .72, roughness: .28 });
+      makeBox(group, [.12, .54, .10], [3.42, 1.0, -2.20], accent, 'Painel externo do forno');
+      makeBox(group, [.22, .12, .035], [3.42, 1.43, -2.13], this.materials.orangeGlow, 'Indicador do forno');
+      if (ovenLevel > 1) {
+        makeBox(group, [.38, .06, .08], [2.35, 2.58, -3.27], this.materials.steel, 'Chapéu industrial do forno');
+        makeBox(group, [.08, .24, .08], [3.47, .60, -2.20], this.materials.blackMetal, 'Módulo industrial');
+      }
+    }
+    if (fridgeLevel > 0) {
+      const trim = new THREE.MeshStandardMaterial({ color: 0xd3dfe0, metalness: .68, roughness: .24 });
+      makeBox(group, [.08, 2.20, .035], [4.54, 1.12, -1.69], trim, 'Acabamento da geladeira');
+      if (fridgeLevel > 1) {
+        makeBox(group, [.23, .10, .18], [4.05, 2.30, -2.18], this.materials.orangeGlow, 'Indicador de refrigeração avançada');
+      }
+    }
+    if (benchLevel > 0) {
+      makeBox(group, [.82, .05, .92], [-.92, 1.04, -1.50], this.materials.steel, 'Extensão da bancada');
+      if (benchLevel > 1) {
+        makeBox(group, [.045, .10, .88], [-.50, 1.10, -1.50], this.materials.orangeGlow, 'Friso profissional da bancada');
+      }
+    }
+    this.scene.add(group);
+    this.managementUpgradeGroup = group;
+  }
+
+  applyDecoration(id) {
+    if (this.managementDecorationGroups.has(id)) return;
+    const group = new THREE.Group();
+    group.name = `Personalização: ${id}`;
+    const { woodDark, wood, cream, green, steel, orangeGlow } = this.materials;
+    if (id === 'plant') {
+      makeCylinder(group, .22, .18, .34, [-4.15, .17, 8.6], woodDark, 24);
+      const foliage = new THREE.Mesh(new THREE.IcosahedronGeometry(.34, 1), green);
+      foliage.position.set(-4.15, .63, 8.6);
+      foliage.scale.set(.9, 1.2, .85);
+      foliage.castShadow = true;
+      group.add(foliage);
+      for (let i = 0; i < 4; i++) {
+        const leaf = new THREE.Mesh(new THREE.ConeGeometry(.09, .38, 8), green);
+        leaf.position.set(-4.15 + Math.cos(i * 1.57) * .16, .80, 8.6 + Math.sin(i * 1.57) * .16);
+        leaf.rotation.z = Math.cos(i * 1.57) * .45;
+        group.add(leaf);
+      }
+    } else if (id === 'wallArt') {
+      makeBox(group, [.06, 1.0, .78], [4.83, 2.02, 8.8], woodDark, 'Moldura de quadro');
+      const canvas = new THREE.Mesh(new THREE.PlaneGeometry(.68, .88), new THREE.MeshStandardMaterial({ map: createLabelTexture('PIZZA', 'FATTA CON AMORE'), roughness: .8 }));
+      canvas.rotation.y = -Math.PI / 2;
+      canvas.position.set(4.79, 2.02, 8.8);
+      group.add(canvas);
+    } else if (id === 'warmLamp') {
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, .48, 8), steel);
+      cable.position.set(0, 3.05, 9.0);
+      group.add(cable);
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(.12, .24, .16, 20, 1, true), woodDark);
+      shade.position.set(0, 2.76, 9.0);
+      group.add(shade);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 8), new THREE.MeshStandardMaterial({ color: 0xffd39a, emissive: 0xff9b40, emissiveIntensity: 1.4 }));
+      bulb.position.set(0, 2.68, 9.0);
+      group.add(bulb);
+      const light = new THREE.PointLight(0xffc887, 7, 5, 2);
+      light.position.set(0, 2.65, 9.0);
+      group.add(light);
+    } else if (id === 'tableCloth') {
+      const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.12, .82), new THREE.MeshStandardMaterial({ color: 0x9c3527, roughness: .94, side: THREE.DoubleSide }));
+      cloth.rotation.x = -Math.PI / 2;
+      cloth.position.set(-2.5, 1.02, 8.3);
+      group.add(cloth);
+      for (let i = -4; i <= 4; i++) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(.012, .004, .82), cream);
+        stripe.position.set(-2.5 + i * .12, 1.025, 8.3);
+        group.add(stripe);
+      }
+    } else if (id === 'menuBoard') {
+      makeBox(group, [.08, 1.05, .78], [4.80, 2.0, 6.7], woodDark, 'Quadro de cardápio');
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(.68, .90), new THREE.MeshStandardMaterial({ map: createLabelTexture('MENU', 'PIZZAS • MASSA • FORNO'), roughness: .9 }));
+      face.rotation.y = -Math.PI / 2;
+      face.position.set(4.75, 2.0, 6.7);
+      group.add(face);
+      makeBox(group, [.025, .05, .025], [4.73, 1.46, 6.7], orangeGlow);
+    }
+    this.scene.add(group);
+    this.managementDecorationGroups.set(id, group);
   }
 
   createServiceArea() {
@@ -537,7 +778,7 @@ export class PizzeriaScene {
     // Pequeno letreiro acima do balcão, sem parede fechando a visão entre os lados.
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(1.65, .42),
-      new THREE.MeshStandardMaterial({ map: createLabelTexture('PIZZA MASTER', 'PEDIDOS AQUI'), roughness: .82 }),
+      new THREE.MeshStandardMaterial({ map: createLabelTexture('OLD PIZZA’S', 'PEDIDOS AQUI'), roughness: .82 }),
     );
     sign.position.set(-.1, 2.05, .02);
     g.add(sign);
@@ -790,7 +1031,7 @@ export class PizzeriaScene {
     mg.fillText('BEM-VINDO', 256, 82);
     mg.font = '30px Georgia, serif';
     mg.fillStyle = '#e0a860';
-    mg.fillText('PIZZA MASTER', 256, 150);
+    mg.fillText('OLD PIZZA’S', 256, 150);
     const matTexture = new THREE.CanvasTexture(matCanvas);
     matTexture.colorSpace = THREE.SRGBColorSpace;
     matTexture.anisotropy = 8;
@@ -810,7 +1051,7 @@ export class PizzeriaScene {
     this.scene.add(exitSign);
   }
 
-  updateAutomaticDoor(delta, playerPosition) {
+  updateAutomaticDoor(delta, playerPosition, customerPositions = []) {
     const door = this.autoDoor;
     if (!door) return;
     const dt = Math.min(delta, .05);
@@ -821,7 +1062,16 @@ export class PizzeriaScene {
       const dz = playerPosition.z - FACADE.z;
       sensed = Math.abs(playerPosition.x) < FACADE.doorHalf + .7 && dz > -2.4 && dz < 2.7;
     }
-    if (sensed) door.hold = .9;
+    // O mesmo sensor reconhece clientes que estão atravessando a entrada,
+    // inclusive na saída. A porta permanece aberta enquanto qualquer NPC
+    // estiver na zona de passagem.
+    if (!sensed && customerPositions?.length) {
+      sensed = customerPositions.some((position) => {
+        const dz = position.z - FACADE.z;
+        return Math.abs(position.x) < FACADE.doorHalf + .45 && dz > -2.0 && dz < 2.25;
+      });
+    }
+    if (sensed) door.hold = .95;
     else door.hold = Math.max(0, door.hold - dt);
     const target = door.hold > 0 ? 1 : 0;
     const speed = target ? 1 / .8 : 1 / 1.15;
@@ -923,9 +1173,8 @@ export class PizzeriaScene {
 
     // Mesas compactas para refeições ao ar livre, deixando o caminho da porta livre.
     const outdoorTables = [
-      { x: -3.35, z: 19.25 },
-      { x: -2.20, z: 24.55 },
-      { x: 2.55, z: 24.55 },
+      // Duas fileiras alinhadas, fora do caminho central e longe dos postes e vasos.
+      ...[16.9, 19.7, 22.5, 25.3].flatMap((z) => [{ x: -3.5, z }, { x: 3.5, z }]),
     ];
     const makeOutdoorChair = (x, z, rotationY) => {
       const chair = new THREE.Group();
@@ -960,21 +1209,6 @@ export class PizzeriaScene {
       // Duas cadeiras em lados opostos, sempre apontadas para a mesa.
       makeOutdoorChair(x - .86, z, Math.PI / 2);
       makeOutdoorChair(x + .86, z, -Math.PI / 2);
-    }
-
-    // Bancos laterais junto às cercas, mantendo o corredor central livre.
-    for (const side of [-1, 1]) {
-      const bench = new THREE.Group();
-      const x = side * 5.35;
-      const z = 21.95;
-      makeBox(bench, [1.58, .09, .48], [0, .48, 0], wood);
-      makeBox(bench, [1.58, .42, .07], [0, .73, -side * .19], woodDark);
-      for (const lx of [-.64, .64]) {
-        makeBox(bench, [.08, .46, .42], [lx, .23, 0], metal);
-      }
-      bench.position.set(x, 0, z);
-      this.scene.add(bench);
-      this.addCollider(x, z, 1.72, .58, 'Banco lateral do pátio', 0, 1.0, false);
     }
 
     // Vasos de plantas junto às cercas para dar acabamento sem apertar o pátio.
@@ -1320,7 +1554,7 @@ export class PizzeriaScene {
     makeBox(neonGroup, [1.95, .64, .04], [0, 0, -.01], dark);
     const neon = new THREE.Mesh(
       new THREE.PlaneGeometry(1.84, .54),
-      new THREE.MeshBasicMaterial({ map: createNeonTexture('PIZZA MASTER'), transparent: true, toneMapped: false }),
+      new THREE.MeshBasicMaterial({ map: createNeonTexture('OLD PIZZA’S'), transparent: true, toneMapped: false }),
     );
     neon.position.z = .02;
     neonGroup.add(neon);

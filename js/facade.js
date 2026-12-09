@@ -141,7 +141,7 @@ export function createFacade(world) {
     letters.addColorStop(1, '#f08a3a');
     g.fillStyle = letters;
     g.font = 'bold 196px Georgia, serif';
-    g.fillText('PIZZA MASTER', w / 2, 186);
+    g.fillText('OLD PIZZA’S', w / 2, 186);
     g.shadowBlur = 0;
     g.fillStyle = '#f3d8ad';
     g.font = 'bold 42px Arial, sans-serif';
@@ -396,17 +396,6 @@ export function createFacade(world) {
   const shade = makeCylinder(scene, 0.04, 0.17, 0.15, [menuX, 2.4, FZ + 0.42], blackMetal, 14);
   shade.name = 'Cúpula da luminária';
   makeCylinder(scene, 0.06, 0.06, 0.03, [menuX, 2.32, FZ + 0.42], warmLed, 10);
-
-  // Banco de madeira sob o cardápio
-  const bench = new THREE.Group();
-  bench.position.set(3.62, 0, 14.0);
-  makeBox(bench, [1.7, 0.07, 0.5], [0, 0.46, 0], wood);
-  makeBox(bench, [1.7, 0.36, 0.05], [0, 0.72, -0.22], woodDark);
-  for (const bx of [-0.75, 0.75]) {
-    makeBox(bench, [0.07, 0.43, 0.46], [bx, 0.22, 0], darkFrame);
-  }
-  scene.add(bench);
-  world.addCollider(3.62, 14.0, 1.7, 0.55, 'Banco da fachada', 0, 0.9, false);
 
   // Vasos altos nos cantos da fachada
   const potMat = new THREE.MeshStandardMaterial({ color: 0x8a4a32, roughness: 0.85 });

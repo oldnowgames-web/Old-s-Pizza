@@ -1,20 +1,39 @@
 import * as THREE from 'three';
+import {
+  createToppingMaterials, createCheeseMaterials, createCheeseShred, createSauceBit, createTopping,
+  cupPepperoni, createMeltTexture, createCrustGeometry, toastCrust,
+} from './ingredients.js';
+import { INGREDIENTS } from './inventory.js';
 
 /**
- * Sistema de fabricação e cozimento da pizza — versão 0.4.
+ * Sistema de fabricação, cozimento e ciclos consecutivos da pizza — versão 0.8.0.
  * As coberturas são peças 3D individuais e a área preenchida é calculada por células.
  */
 export class PizzaPreparation {
-  constructor(world, ui) {
+  constructor(world, ui, orders = null) {
     this.world = world;
     this.ui = ui;
+    this.orders = orders;
+    this.boundOrderId = null;
+    this.ingredientConsumer = null;
+    this.pizzaIngredientCostCents = 0;
+    this.pizzaIngredientQualityWeight = 0;
+    this.pizzaIngredientQualityGrams = 0;
+    this.resetTimer = 0;
     this.scene = world.scene;
     this.dough = world.pizzaDough;
+    this.doughHomePosition = world.pizzaDough.position.clone();
+    this.doughHomeRotation = world.pizzaDough.rotation.clone();
+    this.doughHomeScale = world.pizzaDough.scale.clone();
     this.board = world.pizzaBoard;
     this.finishAnchor = world.finishingAnchor;
     this.pizzaBox = world.pizzaBox;
     this.pizzaBoxLid = world.pizzaBoxLid;
     this.pizzaBoxHolder = world.pizzaBoxHolder;
+    this.boxHomePosition = world.pizzaBox.position.clone();
+    this.boxHomeRotation = world.pizzaBox.rotation.clone();
+    this.boxHomeScale = world.pizzaBox.scale.clone();
+    this.boxInteraction = { ...world.pizzaBox.userData.interaction };
     this.baseRadius = .29;
     // Área útil interna ao aro: ingredientes e molho nunca podem ultrapassar este raio.
     this.crustInnerRadius = .246;
@@ -71,23 +90,126 @@ export class PizzaPreparation {
     this.deliveryComplete = false;
     this.cutMarkMaterial = new THREE.MeshStandardMaterial({ color: 0x70432b, roughness: .96 });
 
-    this.sauceMaterial = new THREE.MeshStandardMaterial({ color: 0xb52f23, roughness: .43, side: THREE.DoubleSide });
-    this.cheeseMaterial = new THREE.MeshStandardMaterial({ color: 0xf3dfa5, roughness: .82 });
+    this.sauceMaterial = new THREE.MeshStandardMaterial({ color: 0xb92a1b, roughness: .3, side: THREE.DoubleSide });
+    this.cheeseMaterials = createCheeseMaterials();
     this.sauceGeometry = new THREE.CircleGeometry(this.sauceStampRadius, 22);
-    // Muçarela em fios/pedaços baixos, para não parecer cubos altos sobre a massa.
-    this.cheeseGeometry = new THREE.CylinderGeometry(.0045, .006, .014, 6);
-    this.toppingMaterials = {
-      pepperoni: new THREE.MeshStandardMaterial({ color: 0xa92e23, roughness: .67 }),
-      calabresa: new THREE.MeshStandardMaterial({ color: 0x8f3327, roughness: .72 }),
-      mushroom: new THREE.MeshStandardMaterial({ color: 0xd7c2a2, roughness: .84 }),
-      olive: new THREE.MeshStandardMaterial({ color: 0x272b1d, roughness: .55 }),
-      pepper: new THREE.MeshStandardMaterial({ color: 0x4f873e, roughness: .68 }),
-      bacon: new THREE.MeshStandardMaterial({ color: 0xb95d48, roughness: .7 }),
-      mushroomStem: new THREE.MeshStandardMaterial({ color: 0xe9ddc7, roughness: .9 }),
-      baconFat: new THREE.MeshStandardMaterial({ color: 0xe8c9a6, roughness: .84 }),
-    };
+    this.toppingMaterials = createToppingMaterials();
+    this.toppingSpots = [];
+    this.toastLevel = 0;
+
+    // Camada derretida: começa invisível e aparece durante o forno.
+    this.meltMaterial = new THREE.MeshStandardMaterial({
+      map: createMeltTexture(), roughness: .32, transparent: true, opacity: 0, depthWrite: false,
+    });
+    this.meltLayer = new THREE.Mesh(new THREE.CircleGeometry(this.fillRadius, 72).rotateX(-Math.PI / 2), this.meltMaterial);
+    this.meltLayer.position.y = this.surfaceY + .005;
+    this.meltLayer.visible = false;
+    this.meltLayer.receiveShadow = true;
+    this.meltLayer.userData.pizzaCheese = true;
+    // Substitui o aro liso por uma borda irregular.
+    const crust = this.dough.children.find((child) => child.userData.pizzaCrust);
+    if (crust) {
+      crust.geometry.dispose();
+      crust.geometry = createCrustGeometry();
+      crust.userData.pizzaOwnedGeometry = true;
+      crust.rotation.set(0, 0, 0);
+      crust.material.vertexColors = true;
+      crust.material.color.set(0xd99a52);
+      crust.material.needsUpdate = true;
+    }
+
+    // Os materiais da massa inicial são exclusivos dela e podem ser liberados
+    // quando o primeiro ciclo terminar. O template recebe cópias independentes.
+    this.dough.traverse((node) => {
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      materials.forEach((material) => {
+        if (material) material.userData.pizzaCycleOwned = true;
+      });
+    });
+
+    // Template da massa: captura a borda já irregular, mas não a camada de
+    // queijo derretido (que é reutilizada entre ciclos). Materiais próprios no
+    // template protegem as cores-base contra as alterações de cozimento.
+    this.doughTemplate = this.dough.clone(true);
+    this.doughTemplate.position.copy(this.doughHomePosition);
+    this.doughTemplate.rotation.copy(this.doughHomeRotation);
+    this.doughTemplate.scale.copy(this.doughHomeScale);
+    this.doughTemplate.traverse((node) => {
+      if (!node.isMesh) return;
+      if (node.userData?.pizzaCrust && node.geometry) {
+        node.geometry = node.geometry.clone();
+        delete node.userData.pizzaOwnedGeometry;
+      }
+      if (!node.material) return;
+      node.material = Array.isArray(node.material)
+        ? node.material.map((material) => material.clone())
+        : node.material.clone();
+    });
+    this.dough.add(this.meltLayer);
+
+    // Enquanto existir uma próxima massa, as ações da bancada valem para ela.
+    this.nextPrep = null;
+    this.preparingNext = false;
+    for (const name of ['getAimHit', 'toDoughLocal', 'isInsideDough', 'getDoughSurfaceY', 'getDoughPointAtBoardHit',
+      'rollOnSurface', 'finishRollStroke', 'breakRollStroke', 'applySauceBetweenLocal', 'applyCheeseBetweenLocal', 'applyToppingBetweenLocal']) {
+      const original = this[name].bind(this);
+      this[name] = (...args) => this.onNext(() => original(...args));
+    }
+
     this.updateUI();
     this.updateOvenUI();
+  }
+
+  bindCurrentOrder() {
+    if (this.preparingNext) return null;
+    if (!this.boundOrderId && this.orders?.currentOrder?.id) {
+      this.boundOrderId = this.orders.currentOrder.id;
+    }
+    return this.boundOrderId;
+  }
+
+  setIngredientConsumer(consumer) {
+    this.ingredientConsumer = typeof consumer === 'function' ? consumer : null;
+  }
+
+  consumeStockIngredient(id, grams) {
+    if (!this.ingredientConsumer) return true;
+    const result = this.ingredientConsumer(id, grams);
+    if (!result?.ok) return false;
+    this.pizzaIngredientCostCents += Math.max(0, Number(result.costCents) || 0);
+    this.pizzaIngredientQualityWeight += Math.max(0, Number(grams) || 0) * (Number(result.qualityScore) || 1);
+    this.pizzaIngredientQualityGrams += Math.max(0, Number(grams) || 0);
+    return true;
+  }
+
+  countNewCellsAlongSegment(mask, a, b, radius) {
+    if (!a || !b) return 0;
+    let count = 0;
+    for (const cell of this.cells) {
+      if (!mask.has(cell.id) && distanceToSegmentSquared(cell.x, cell.z, a.x, a.z, b.x, b.z) <= radius * radius) count++;
+    }
+    return count;
+  }
+
+  getOrderSnapshot() {
+    return {
+      sauceCoverage: this.sauceProgress,
+      cheeseCoverage: this.cheeseProgress,
+      toppingCoverage: this.toppingProgress,
+      toppings: [...new Set(this.toppingSpots.map((spot) => spot.type))],
+      toppingCounts: this.toppingSpots.reduce((counts, spot) => {
+        counts[spot.type] = (counts[spot.type] || 0) + 1;
+        return counts;
+      }, {}),
+      bakeState: this.bakeState,
+      sliceCount: this.selectedSliceCount,
+      packedSlices: this.packedSliceIndices.size,
+      inventoryTracked: true,
+      inventoryIngredientCostCents: Math.round(this.pizzaIngredientCostCents),
+      ingredientQuality: this.pizzaIngredientQualityGrams > 0
+        ? this.pizzaIngredientQualityWeight / this.pizzaIngredientQualityGrams
+        : 1,
+    };
   }
 
   createCells() {
@@ -166,6 +288,7 @@ export class PizzaPreparation {
 
   rollOnSurface(point, axis = { x: 0, z: 1 }) {
     if (!point || this.isInOven) return 0;
+    this.bindCurrentOrder();
 
     // O eixo acompanha a direção horizontal da câmera: mover o mouse para cima
     // e para baixo na tela faz o rolo ir e voltar sobre a superfície da massa.
@@ -253,6 +376,7 @@ export class PizzaPreparation {
 
   applySauceBetweenLocal(a, b) {
     if (this.isInOven) return;
+    this.bindCurrentOrder();
     if (this.rollProgress < .999) {
       if (this.lastStage !== 'need-roll') {
         this.lastStage = 'need-roll';
@@ -263,6 +387,10 @@ export class PizzaPreparation {
     const maxCenter = this.fillRadius - this.sauceStampRadius - .003;
     const start = this.clampPointToPizza(a || b, maxCenter);
     const end = this.clampPointToPizza(b || a, maxCenter);
+    const newCells = this.countNewCellsAlongSegment(this.sauceMask, start, end, .108);
+    if (!newCells) return;
+    const sauceGrams = newCells * INGREDIENTS.sauce.gramsPerCell;
+    if (!this.consumeStockIngredient('sauce', sauceGrams)) return;
     this.paintSauceSegment(start, end);
     this.markCellsAlongSegment(this.sauceMask, start, end, .108);
     this.updateUI();
@@ -290,13 +418,25 @@ export class PizzaPreparation {
       patch.renderOrder = 2;
       patch.userData.pizzaTopping = true;
       patch.userData.pizzaFood = true;
+      patch.userData.pizzaOwnedGeometry = true;
       this.dough.add(patch);
       this.sauceStampCount++;
+      if (this.sauceStampCount % 3 === 0 && this.sauceStampCount < 450) {
+        const bit = createSauceBit(this.toppingMaterials);
+        const spread = this.clampPointToPizza(new THREE.Vector3(
+          center.x + (Math.random() - .5) * .16, 0, center.z + (Math.random() - .5) * .16,
+        ), this.fillRadius - .012);
+        bit.position.set(spread.x, this.surfaceY + .003, spread.z);
+        bit.userData.pizzaTopping = true;
+        bit.userData.pizzaFood = true;
+        this.dough.add(bit);
+      }
     }
   }
 
   applyCheeseBetweenLocal(a, b) {
     if (this.isInOven) return;
+    this.bindCurrentOrder();
     if (this.sauceProgress < .999) {
       if (this.lastStage !== 'need-sauce') {
         this.lastStage = 'need-sauce';
@@ -307,7 +447,11 @@ export class PizzaPreparation {
     const maxPath = this.fillRadius - .072 - .010 - .003;
     const start = this.clampPointToPizza(a || b, maxPath);
     const end = this.clampPointToPizza(b || a, maxPath);
-    this.paintCheeseSegment(start, end);
+    const newCells = this.countNewCellsAlongSegment(this.cheeseMask, start, end, .112);
+    if (!newCells) return;
+    const cheeseGrams = newCells * INGREDIENTS.cheese.gramsPerCell;
+    if (!this.consumeStockIngredient('cheese', cheeseGrams)) return;
+    this.paintCheeseCells(start, end, .112);
     this.markCellsAlongSegment(this.cheeseMask, start, end, .112);
     this.updateUI();
     if (this.cheeseProgress >= .999 && !['cheesed', 'topped'].includes(this.lastStage)) {
@@ -316,28 +460,17 @@ export class PizzaPreparation {
     }
   }
 
-  paintCheeseSegment(a, b) {
-    const distance = Math.hypot(b.x - a.x, b.z - a.z);
-    const steps = Math.max(1, Math.ceil(distance / .052));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const centerX = THREE.MathUtils.lerp(a.x, b.x, t);
-      const centerZ = THREE.MathUtils.lerp(a.z, b.z, t);
-      if (centerX * centerX + centerZ * centerZ > (this.fillRadius + .001) ** 2) continue;
-      for (let j = 0; j < 8; j++) {
-        if (this.cheeseStampCount >= 1900) return;
-        const angle = Math.random() * Math.PI * 2;
-        const radius = Math.random() * .072;
-        const raw = new THREE.Vector3(
-          centerX + Math.cos(angle) * radius,
-          0,
-          centerZ + Math.sin(angle) * radius,
-        );
+  // Os fiapos são criados só nas áreas recém-cobertas: a quantidade fica limitada
+  // pelo tamanho da pizza, não importa quantas passadas o jogador faça.
+  paintCheeseCells(a, b, radius) {
+    for (const cell of this.cells) {
+      if (this.cheeseMask.has(cell.id) || distanceToSegmentSquared(cell.x, cell.z, a.x, a.z, b.x, b.z) > radius * radius) continue;
+      for (let j = 0; j < 7; j++) {
+        const raw = new THREE.Vector3(cell.x + (Math.random() - .5) * .05, 0, cell.z + (Math.random() - .5) * .05);
         const position = this.clampPointToPizza(raw, this.fillRadius - .010 - .003);
-        const shred = new THREE.Mesh(this.cheeseGeometry, this.cheeseMaterial);
-        shred.position.set(position.x, this.surfaceY + .009 + Math.random() * .003, position.z);
-        shred.rotation.set((Math.random() - .5) * .5, Math.random() * Math.PI, (Math.random() - .5) * .5);
-        shred.castShadow = true;
+        const shred = createCheeseShred(this.cheeseMaterials);
+        shred.position.set(position.x, this.surfaceY + .004 + Math.random() * .004, position.z);
+        shred.rotation.set((Math.random() - .5) * .25, Math.random() * Math.PI * 2, (Math.random() - .5) * .25);
         shred.renderOrder = 3;
         shred.userData.pizzaTopping = true;
         shred.userData.pizzaFood = true;
@@ -350,6 +483,14 @@ export class PizzaPreparation {
 
   applyToppingBetweenLocal(a, b, ingredientId) {
     if (this.isInOven) return;
+    if (this.preparingNext && !(this.orders?.tickets?.filter((t) => !t.cook).length > 1)) {
+      if (this.lastStage !== 'wait-order') {
+        this.lastStage = 'wait-order';
+        this.ui.showToast('Massa adiantada! As coberturas entram depois que você entregar o pedido atual.');
+      }
+      return;
+    }
+    this.bindCurrentOrder();
     if (this.cheeseProgress < .999) {
       if (this.lastStage !== 'need-cheese') {
         this.lastStage = 'need-cheese';
@@ -361,7 +502,13 @@ export class PizzaPreparation {
     const maxPath = this.fillRadius - .052 - this.getToppingFootprint(ingredientId) - .004;
     const start = this.clampPointToPizza(a || b, maxPath);
     const end = this.clampPointToPizza(b || a, maxPath);
-    this.paintToppingSegment(start, end, ingredientId);
+    const completed = this.paintToppingSegment(start, end, ingredientId);
+    if (!completed) {
+      // InventorySystem já emite o aviso de estoque insuficiente; não repetir
+      // uma notificação a cada evento de movimento do mouse.
+      this.updateUI();
+      return;
+    }
     this.markCellsAlongSegment(this.toppingMask, start, end, .108);
     this.updateUI();
     if (this.toppingProgress >= .999 && this.lastStage !== 'topped') {
@@ -375,7 +522,7 @@ export class PizzaPreparation {
     const spacing = ingredientId === 'olive' ? .052 : .058;
     const steps = Math.max(1, Math.ceil(distance / spacing));
     for (let i = 0; i <= steps; i++) {
-      if (this.toppingPieceCount >= 1250) return;
+      if (this.toppingPieceCount >= 1250) return false;
       const t = i / steps;
       const centerX = THREE.MathUtils.lerp(a.x, b.x, t);
       const centerZ = THREE.MathUtils.lerp(a.z, b.z, t);
@@ -391,71 +538,31 @@ export class PizzaPreparation {
         const position = this.clampPointToPizza(raw, this.fillRadius - this.getToppingFootprint(ingredientId) - .004);
         const piece = this.createToppingPiece(ingredientId, position.x, position.z);
         if (!piece) continue;
+        const amountGrams = INGREDIENTS[ingredientId]?.gramsPerUse || 2;
+        if (!this.consumeStockIngredient(ingredientId, amountGrams)) {
+          this.toppingSpots.pop();
+          return false;
+        }
         this.dough.add(piece);
         this.toppingPieceCount++;
       }
       this.toppingStampCount++;
     }
+    return true;
   }
 
   createToppingPiece(type, x, z) {
-    const group = new THREE.Group();
-    const mat = this.toppingMaterials[type];
-    const random = Math.random();
-    if (type === 'pepperoni') {
-      const slice = new THREE.Mesh(new THREE.CylinderGeometry(.037 * (.9 + random * .2), .037 * (.9 + random * .2), .014, 22), mat);
-      slice.position.y = .057;
-      slice.rotation.y = random * Math.PI;
-      slice.castShadow = true;
-      group.add(slice);
-    } else if (type === 'calabresa') {
-      const slice = new THREE.Mesh(new THREE.CylinderGeometry(.028, .031, .017, 18), mat);
-      slice.position.y = .058;
-      slice.rotation.y = random * Math.PI;
-      slice.castShadow = true;
-      group.add(slice);
-      const fleck = new THREE.Mesh(new THREE.SphereGeometry(.005, 7, 6), this.toppingMaterials.baconFat);
-      fleck.position.set(.009, .066, .004);
-      group.add(fleck);
-    } else if (type === 'mushroom') {
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(.009, .012, .018, 9), this.toppingMaterials.mushroomStem);
-      stem.position.y = .055;
-      group.add(stem);
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(.028, 14, 10), mat);
-      cap.scale.set(1, .35, .88);
-      cap.position.y = .061;
-      cap.castShadow = true;
-      group.add(cap);
-    } else if (type === 'olive') {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(.021, .007, 7, 14), mat);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = .057;
-      ring.scale.set(1, .9, 1);
-      ring.castShadow = true;
-      group.add(ring);
-    } else if (type === 'pepper') {
-      const strip = new THREE.Mesh(new THREE.TorusGeometry(.031, .006, 6, 16, 1.25), mat);
-      strip.rotation.x = Math.PI / 2;
-      strip.rotation.y = random * Math.PI * 2;
-      strip.position.y = .057;
-      strip.castShadow = true;
-      group.add(strip);
-    } else if (type === 'bacon') {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(.068, .014, .026), mat);
-      strip.position.y = .058;
-      strip.rotation.y = random * Math.PI;
-      strip.rotation.z = (random - .5) * .16;
-      strip.castShadow = true;
-      group.add(strip);
-      const fat = new THREE.Mesh(new THREE.BoxGeometry(.035, .004, .006), this.toppingMaterials.baconFat);
-      fat.position.set(0, .065, .002);
-      group.add(fat);
-    }
-    group.position.set(x, 0, z);
-    group.userData.pizzaTopping = true;
-    group.userData.pizzaFood = true;
-    group.traverse((node) => { if (node.isMesh) node.userData.pizzaTopping = true; });
-    return group;
+    // Evita peças do mesmo ingrediente empilhadas uma dentro da outra.
+    const minimum = this.getToppingFootprint(type) * 1.45;
+    if (this.toppingSpots.some((p) => p.type === type && Math.hypot(p.x - x, p.z - z) < minimum)) return null;
+    const mesh = createTopping(type, this.toppingMaterials);
+    if (!mesh) return null;
+    this.toppingSpots.push({ type, x, z });
+    // Pequena variação de altura para ingredientes diferentes não piscarem.
+    mesh.position.set(x, this.surfaceY + .014 + Math.random() * .004, z);
+    mesh.userData.pizzaTopping = true;
+    mesh.userData.pizzaFood = true;
+    return mesh;
   }
 
   get rollProgress() { return this.rollMask.size / this.cells.length; }
@@ -476,6 +583,7 @@ export class PizzaPreparation {
   }
 
   tryLoadPizzaOnPeel(peel, camera) {
+    this.bindCurrentOrder();
     if (!peel || !camera || this.isInOven || this.isOnFinishingBoard || this.dough.parent === peel || this.deliveryComplete) return false;
 
     // Não precisa acertar o centro da pizza com a mira: basta chegar perto da
@@ -562,13 +670,14 @@ export class PizzaPreparation {
     this.bakeProgress = 0;
     this.bakeState = 'baking';
     this.ovenDoorOpen = false;
-    this.ui.showToast('Pizza no forno! A porta será fechada para manter o calor.');
     this.updateOvenUI();
+    this.startNextDough();
     return true;
   }
 
 
   tryUnloadPizzaAtFinishingStation(peel, camera) {
+    this.bindCurrentOrder();
     if (!peel || !camera || this.isInOven || this.dough.parent !== peel || !this.finishAnchor) return false;
     if (!['ready', 'burnt'].includes(this.bakeState)) {
       this.ui.showToast('A pizza precisa sair do forno antes de ir para a bancada de finalização.');
@@ -666,8 +775,8 @@ export class PizzaPreparation {
 
 
   addCutMark(start, end) {
-    const a = new THREE.Vector3(start.x, .047, start.z);
-    const b = new THREE.Vector3(end.x, .047, end.z);
+    const a = new THREE.Vector3(start.x, .056, start.z);
+    const b = new THREE.Vector3(end.x, .056, end.z);
     const direction = b.clone().sub(a);
     const curve = new THREE.LineCurve3(a, b);
     const geometry = new THREE.TubeGeometry(curve, 1, .0028, 6, false);
@@ -779,6 +888,7 @@ export class PizzaPreparation {
     const count = this.selectedSliceCount;
     const sector = (Math.PI * 2) / count;
     const gap = .012;
+    const meltLayer = this.meltLayer;
     const foodChildren = children.filter((child) => child.userData.pizzaFood || (child.userData.pizzaTopping && !child.userData.pizzaBase && !child.userData.pizzaTop && !child.userData.pizzaCrust));
     const slices = [];
 
@@ -797,19 +907,28 @@ export class PizzaPreparation {
         bottomOffset: -.01,
       };
 
-      slice.add(this.createWedgeMesh(.29, start, end, .034, .036, baseMesh.material));
-      slice.add(this.createWedgeMesh(.265, start, end, .008, .044, topMesh.material));
+      const baseWedge = this.createWedgeMesh(.29, start, end, .034, .036, baseMesh.material);
+      const topWedge = this.createWedgeMesh(.265, start, end, .008, .044, topMesh.material);
+      baseWedge.userData.pizzaOwnedGeometry = true;
+      topWedge.userData.pizzaOwnedGeometry = true;
+      slice.add(baseWedge, topWedge);
 
-      const crustPoints = [];
-      const arcSteps = 22;
-      for (let step = 0; step <= arcSteps; step++) {
-        const angle = start + (end - start) * (step / arcSteps);
-        crustPoints.push(new THREE.Vector3(.258 * Math.cos(angle), .044, .258 * Math.sin(angle)));
-      }
-      const crustCurve = new THREE.CatmullRomCurve3(crustPoints);
-      const crustGeometry = new THREE.TubeGeometry(crustCurve, arcSteps, .012, 7, false);
+      const melt = new THREE.Mesh(
+        new THREE.CircleGeometry(this.fillRadius, 18, -end, end - start).rotateX(-Math.PI / 2),
+        this.meltMaterial,
+      );
+      melt.position.y = meltLayer.position.y;
+      melt.visible = meltLayer.visible;
+      slice.add(melt);
+
+      const crustGeometry = createCrustGeometry(start, end);
+      toastCrust(crustGeometry, this.toastLevel);
       const crust = new THREE.Mesh(crustGeometry, crustMesh.material.clone());
+      crust.position.copy(crustMesh.position);
+      crust.scale.copy(crustMesh.scale);
       crust.castShadow = true;
+      crust.userData.pizzaOwnedGeometry = true;
+      crust.userData.pizzaOwnedMaterial = true;
       slice.add(crust);
 
       for (const child of foodChildren) {
@@ -883,6 +1002,12 @@ export class PizzaPreparation {
       this.ui.showToast(`Ainda faltam ${remaining} fatia(s). Pegue-as na bancada e coloque dentro da caixa.`);
       return false;
     }
+    this.bindCurrentOrder();
+    if (this.orders && !this.boundOrderId) {
+      this.ui.showToast('Aguarde um cliente chegar ao balcão para vincular esta pizza ao pedido correto.');
+      return false;
+    }
+    this.pizzaBox.userData.orderId = this.boundOrderId;
     this.boxClosed = true;
     this.boxLidTarget = 0;
     this.ui.showToast('Caixa fechando... Depois pegue a embalagem e leve ao balcão de atendimento.');
@@ -895,15 +1020,283 @@ export class PizzaPreparation {
       this.ui.showToast('Feche a caixa antes de levar ao balcão.');
       return false;
     }
+
+    const snapshot = this.getOrderSnapshot();
+    const orderId = box.userData.orderId || this.boundOrderId;
+    const result = this.orders
+      ? this.orders.completeCurrent(snapshot, orderId)
+      : { stars: this.bakeState === 'burnt' ? 2 : 5, mood: 'Pedido entregue.' };
+    if (!result) return false;
+
     const pickupIndex = this.world.pickups.indexOf(box);
     if (pickupIndex >= 0) this.world.pickups.splice(pickupIndex, 1);
     box.userData.pickup = null;
     box.visible = false;
     this.deliveryComplete = true;
-    const stars = this.bakeState === 'burnt' ? 2 : 5;
-    this.ui.showToast(`Pedido entregue! ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)} — ${stars === 5 ? 'Pizza bem preparada!' : 'A pizza passou do ponto.'}`);
+    this.resetTimer = 3.2;
+    const stars = result.stars;
+    this.ui.showToast(`Pedido ${orderId || ''} entregue! ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)} — ${result.mood}`);
     this.updateFinalizationUI();
     return true;
+  }
+
+  cloneDough() {
+    const dough = this.doughTemplate.clone(true);
+    dough.traverse((node) => {
+      if (!node.isMesh) return;
+      if (node.userData?.pizzaCrust && node.geometry) {
+        node.geometry = node.geometry.clone();
+        node.userData.pizzaCycleGeometry = true;
+      }
+      if (!node.material) return;
+      const cloneMaterial = (material) => {
+        const copy = material.clone();
+        copy.userData.pizzaCycleOwned = true;
+        return copy;
+      };
+      node.material = Array.isArray(node.material)
+        ? node.material.map(cloneMaterial)
+        : cloneMaterial(node.material);
+    });
+    return dough;
+  }
+
+  // Ajuda do pizzaiolo na massa do jogador. Nível 1: abre e passa o molho;
+  // nível 2: também queijo e coberturas. Devolve true quando a parte dele acaba.
+  helpStep(level, seconds) {
+    const order = this.orders?.tickets?.filter((ticket) => !ticket.cook)[this.nextPrep ? 1 : 0];
+    if (!order) return false;
+    // Sem massa livre na bancada (no forno, na pá ou na finalização) não há o que ajudar.
+    if (!this.nextPrep && (this.isInOven || this.isOnFinishingBoard || this.cutRoot || this.deliveryComplete || this.dough.parent !== this.scene)) return false;
+    return this.onNext(() => {
+      if (this.rollProgress < .999) {
+        this.rollEffort = Math.min(1, this.rollEffort + seconds / 8);
+        this.rollCompletedTravel = this.rollEffort * this.rollTravelRequired;
+        this.applyRollProgress();
+        return false;
+      }
+      const stroke = (mask, apply) => {
+        const cell = this.cells.find((entry) => !mask.has(entry.id));
+        if (!cell) return false;
+        apply(new THREE.Vector3(cell.x, 0, cell.z));
+        return true;
+      };
+      if (stroke(this.sauceMask, (p) => this.applySauceBetweenLocal(p, p))) return false;
+      if (level < 2) return true;
+      if (stroke(this.cheeseMask, (p) => this.applyCheeseBetweenLocal(p, p))) return false;
+      const { toppings } = order.recipe;
+      const missing = toppings.find((id) => !this.toppingSpots.some((spot) => spot.type === id));
+      const type = missing || toppings[this.toppingMask.size % toppings.length];
+      if (stroke(this.toppingMask, (p) => this.applyToppingBetweenLocal(p, p, type))) return false;
+      if (!missing) return true;
+      const center = new THREE.Vector3((Math.random() - .5) * .2, 0, (Math.random() - .5) * .2);
+      this.applyToppingBetweenLocal(center, center, missing);
+      return false;
+    });
+  }
+
+  canLoadOnPeel() {
+    return !this.isInOven && !this.isOnFinishingBoard && !this.deliveryComplete && !this.cutRoot && !this.getOvenRequirementMessage();
+  }
+
+  // Estado de preparo de uma massa: é o que se troca para trabalhar na próxima.
+  freshPrepState() {
+    const dough = this.cloneDough();
+    dough.name = 'Próxima massa de pizza';
+    dough.position.copy(this.doughHomePosition);
+    dough.rotation.copy(this.doughHomeRotation);
+    dough.scale.copy(this.doughHomeScale);
+    dough.userData.pickup = null;
+    return {
+      dough,
+      rollMask: new Set(), sauceMask: new Set(), cheeseMask: new Set(), toppingMask: new Set(),
+      rollEffort: 0, rollCompletedTravel: 0, rollStrokeTravel: 0, rollDirection: 0, rollDirectionChanges: 0, rollLastPoint: null,
+      lastStage: 'raw', sauceStampCount: 0, cheeseStampCount: 0, toppingStampCount: 0, toppingPieceCount: 0, toppingSpots: [],
+      pizzaIngredientCostCents: 0, pizzaIngredientQualityWeight: 0, pizzaIngredientQualityGrams: 0,
+      // Materiais próprios: a próxima massa não pode dourar junto com a que está no forno.
+      sauceMaterial: new THREE.MeshStandardMaterial({ color: 0xb92a1b, roughness: .3, side: THREE.DoubleSide }),
+      cheeseMaterials: createCheeseMaterials(),
+      toppingMaterials: createToppingMaterials(),
+      boundOrderId: null,
+      isInOven: false,
+    };
+  }
+
+  startNextDough() {
+    if (this.nextPrep) return;
+    this.nextPrep = this.freshPrepState();
+    this.scene.add(this.nextPrep.dough);
+    this.ui.showToast('Pizza no forno! Pressione E para soltar a pá e já vá preparando a próxima massa.');
+    this.onNext((self) => self.updateUI());
+  }
+
+  // Executa uma ação de preparo na próxima massa, preservando a pizza atual.
+  onNext(action) {
+    if (!this.nextPrep || this.preparingNext) return action(this);
+    const keys = Object.keys(this.nextPrep);
+    const current = {};
+    for (const key of keys) { current[key] = this[key]; this[key] = this.nextPrep[key]; }
+    this.preparingNext = true;
+    try {
+      return action(this);
+    } finally {
+      for (const key of keys) { this.nextPrep[key] = this[key]; this[key] = current[key]; }
+      this.preparingNext = false;
+    }
+  }
+
+  // Depois da entrega, a massa adiantada passa a ser a pizza atual.
+  adoptNextDough() {
+    const next = this.nextPrep;
+    if (!next) return;
+    this.nextPrep = null;
+    const fresh = this.dough;
+    next.dough.name = fresh.name;
+    next.dough.userData.pickup = next.rollEffort === 0 ? fresh.userData.pickup : null;
+    this.scene.remove(fresh);
+    const index = this.world.pickups.indexOf(fresh);
+    if (index >= 0) this.world.pickups.splice(index, 1);
+    this.sauceMaterial.dispose();
+    Object.assign(this, next);
+    this.dough.add(this.meltLayer);
+    this.world.pizzaDough = this.dough;
+    this.world.pizzaDoughTop = this.dough.children.find((child) => child.userData?.pizzaTop) || null;
+    if (this.dough.userData.pickup) this.world.pickups.push(this.dough);
+    this.updateUI();
+  }
+
+  resetPizzaCycle() {
+    // Remove a pizza anterior, fatias que ainda estejam na bancada e qualquer
+    // referência de pickup dinâmica antes de reconstruir o ciclo limpo.
+    const oldDough = this.dough;
+    const oldCutRoot = this.cutRoot;
+    const dynamicItems = new Set([oldDough, oldCutRoot, ...this.cutSlices]);
+    const disposedGeometries = new Set();
+    const disposedMaterials = new Set();
+    const disposeGenerated = (object) => {
+      object?.traverse?.((node) => {
+        const geometryIsOwned = node.userData?.pizzaOwnedGeometry || node.userData?.pizzaCycleGeometry || node.userData?.isPizzaCutMark;
+        if (geometryIsOwned && node.geometry && !disposedGeometries.has(node.geometry)) {
+          disposedGeometries.add(node.geometry);
+          node.geometry.dispose?.();
+        }
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) {
+          const owned = node.userData?.pizzaOwnedMaterial || material?.userData?.pizzaCycleOwned;
+          if (owned && material && !disposedMaterials.has(material)) {
+            disposedMaterials.add(material);
+            material.dispose?.();
+          }
+        }
+      });
+    };
+    for (const item of dynamicItems) {
+      if (!item) continue;
+      disposeGenerated(item);
+      if (item.parent) item.parent.remove(item);
+      const pickupIndex = this.world.pickups.indexOf(item);
+      if (pickupIndex >= 0) this.world.pickups.splice(pickupIndex, 1);
+    }
+
+    this.meltLayer.parent?.remove(this.meltLayer);
+    if (this.pizzaBoxHolder) {
+      while (this.pizzaBoxHolder.children.length) {
+        const slice = this.pizzaBoxHolder.children[0];
+        this.pizzaBoxHolder.remove(slice);
+      }
+    }
+
+    // Uma nova massa é clonada do template, mantendo os mesmos materiais,
+    // geometria base e posição da estação de preparo.
+    this.dough = this.cloneDough();
+    this.dough.name = 'Massa de pizza';
+    this.dough.position.copy(this.doughHomePosition);
+    this.dough.rotation.copy(this.doughHomeRotation);
+    this.dough.scale.copy(this.doughHomeScale);
+    this.dough.userData.pickup = {
+      name: 'Massa de pizza',
+      description: 'Massa fresca para o próximo pedido',
+      type: 'dough',
+      bottomOffset: -.002,
+      holdDistance: 1.12,
+    };
+    this.scene.add(this.dough);
+    this.dough.add(this.meltLayer);
+    this.world.pizzaDough = this.dough;
+    this.world.pizzaDoughTop = this.dough.children.find((child) => child.userData?.pizzaTop) || null;
+    this.world.pickups.push(this.dough);
+
+    // A mesma caixa é reutilizada no ponto de finalização; não acumulamos
+    // embalagens nem criamos novas geometrias a cada pedido.
+    if (this.pizzaBox.parent !== this.scene) this.scene.add(this.pizzaBox);
+    this.pizzaBox.position.copy(this.boxHomePosition);
+    this.pizzaBox.rotation.copy(this.boxHomeRotation);
+    this.pizzaBox.scale.copy(this.boxHomeScale);
+    this.pizzaBox.visible = true;
+    this.pizzaBox.userData.pickup = null;
+    delete this.pizzaBox.userData.orderId;
+    this.pizzaBox.userData.interaction = { ...this.boxInteraction };
+    this.pizzaBoxLid.rotation.set(0, 0, 0);
+    this.pizzaBoxLid.rotation.x = -1.92;
+    const boxPickupIndex = this.world.pickups.indexOf(this.pizzaBox);
+    if (boxPickupIndex >= 0) this.world.pickups.splice(boxPickupIndex, 1);
+    if (!this.world.interactables.includes(this.pizzaBox)) this.world.interactables.push(this.pizzaBox);
+
+    this.rollMask.clear();
+    this.pizzaIngredientCostCents = 0;
+    this.pizzaIngredientQualityWeight = 0;
+    this.pizzaIngredientQualityGrams = 0;
+    this.sauceMask.clear();
+    this.cheeseMask.clear();
+    this.toppingMask.clear();
+    this.rollEffort = 0;
+    this.rollCompletedTravel = 0;
+    this.rollStrokeTravel = 0;
+    this.rollDirection = 0;
+    this.rollDirectionChanges = 0;
+    this.rollLastPoint = null;
+    this.lastStage = 'raw';
+    this.sauceStampCount = 0;
+    this.cheeseStampCount = 0;
+    this.toppingStampCount = 0;
+    this.toppingPieceCount = 0;
+    this.toppingSpots = [];
+    this.toastLevel = 0;
+    this.meltMaterial.opacity = 0;
+    this.meltMaterial.color.set(0xffffff);
+    this.meltLayer.visible = false;
+    this.meltLayer.position.y = this.surfaceY + .005;
+    this.sauceMaterial.color.set(0xb92a1b);
+    this.cheeseMaterials.forEach((material, index) => material.color.set([0xffe9ae, 0xfff2c9, 0xf7d98e][index] || 0xffe9ae));
+
+    this.isInOven = false;
+    this.bakeProgress = 0;
+    this.bakeState = 'raw';
+    this.ovenDoorOpen = false;
+    this.ovenTempCurrent = this.ovenTempTarget;
+    this.ovenStatusMessage = 'FORNO AQUECIDO';
+    if (this.world.ovenDoor) this.world.ovenDoor.rotation.x = 0;
+
+    this.isOnFinishingBoard = false;
+    this.selectedSliceCount = 8;
+    this.cutLines = [];
+    this.cutSlices = [];
+    this.cutRoot = null;
+    this.cutRootScale.set(1, 1, 1);
+    this.sliceSpreadTime = 1;
+    this.packedSliceIndices.clear();
+    this.boxClosed = false;
+    this.boxLidTarget = -1.92;
+    this.boxPickupRegistered = false;
+    this.deliveryComplete = false;
+    this.boundOrderId = null;
+    this.resetTimer = 0;
+
+    this.updateUI();
+    this.updateOvenUI();
+    this.updateFinalizationUI();
+    this.adoptNextDough();
+    this.ui.showToast('Bancada limpa. A próxima massa está pronta para ser preparada.');
   }
 
   updateFinalizationUI() {
@@ -923,7 +1316,7 @@ export class PizzaPreparation {
                 ? 'PRONTO PARA CORTAR — 8 FATIAS'
                 : 'AGUARDANDO PIZZA';
     const help = this.deliveryComplete
-      ? 'Entrega concluída. A primeira pizza foi finalizada.'
+      ? 'Entrega concluída. A bancada será preparada para o próximo pedido.'
       : this.boxClosed
         ? (this.boxPickupRegistered
           ? 'Pegue a caixa fechada e leve ao balcão de atendimento.'
@@ -964,6 +1357,10 @@ export class PizzaPreparation {
   }
 
   update(delta = 0) {
+    if (this.resetTimer > 0) {
+      this.resetTimer = Math.max(0, this.resetTimer - delta);
+      if (this.resetTimer <= 0) this.resetPizzaCycle();
+    }
     if (this.cutRoot && this.sliceSpreadTime < 1) {
       this.sliceSpreadTime = Math.min(1, this.sliceSpreadTime + delta * 2.6);
       const eased = 1 - Math.pow(1 - this.sliceSpreadTime, 3);
@@ -1026,14 +1423,26 @@ export class PizzaPreparation {
 
   updateBakedAppearance() {
     const progress = THREE.MathUtils.clamp((this.bakeProgress - .55) / .7, 0, 1);
-    const cheeseColor = new THREE.Color(0xf3dfa5).lerp(new THREE.Color(0xb97835), progress * .58);
-    this.cheeseMaterial.color.copy(cheeseColor);
+    // Os fios vão derretendo e virando uma camada contínua.
+    const melt = THREE.MathUtils.clamp((this.bakeProgress - .15) / .7, 0, 1);
+    this.meltLayer.visible = melt > 0;
+    this.meltMaterial.opacity = melt;
+    this.meltLayer.position.y = this.surfaceY + .004 + melt * .006;
+    this.meltMaterial.color.set(0xffffff).lerp(new THREE.Color(0x9a5a2a), progress * .55);
+    this.cheeseMaterials.forEach((m) => m.color.set(0xffe9ae).lerp(new THREE.Color(0xc07a2e), progress * .6));
+    const toast = Math.round(THREE.MathUtils.clamp((this.bakeProgress - .35) / .8, 0, 1) * 20) / 20;
+    const toastChanged = toast !== this.toastLevel;
+    this.toastLevel = toast;
     const sauceColor = new THREE.Color(0xb52f23).lerp(new THREE.Color(0x65241b), progress * .35);
     this.sauceMaterial.color.copy(sauceColor);
     const doughMeshes = [];
     this.dough.traverse((node) => {
       if (!node.isMesh) return;
-      if (node.userData.pizzaCheese) node.scale.y = 1 - progress * .52;
+      if (node.userData.canCup && this.bakeProgress > .6) cupPepperoni(node, this.toppingMaterials);
+      if (node.userData.pizzaCrust) {
+        node.scale.y = 1 + melt * .25;
+        if (toastChanged) toastCrust(node.geometry, toast);
+      }
       if (!node.userData.pizzaTopping && !node.userData.pizzaCheese) doughMeshes.push(node);
     });
     for (const mesh of doughMeshes) {

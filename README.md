@@ -1,4 +1,154 @@
-# Pizza Master 3D — v0.7.0
+# Old Pizza’s — v0.11.0
+
+- Novo nome do jogo: **Old Pizza’s** (letreiros, caixa, balcão, capacho, neon, outdoor, HUD e menus).
+- Nova tela inicial com pizza 3D giratória, **Créditos** e **Como jogar**.
+- As chaves de save (`pizzaMaster3D.*`) foram mantidas para não perder o progresso.
+
+# Old Pizza’s — v0.10.2
+
+## Ajuste — tutorial e abertura da pizzaria
+- A pizzaria começa **FECHADA** na primeira partida: nenhum cliente entra e o relógio do jogo fica parado até o tutorial ser concluído ou pulado. O HUD mostra `PIZZARIA FECHADA` / `FECHADA · TREINAMENTO` / `PIZZARIA ABERTA`.
+- Ao chegar na etapa "Receba seu primeiro pedido", entra **um cliente de treino** (sem perda de paciência). Ao concluir ou pular, a loja abre e o relógio começa a correr.
+- Refazer o tutorial pelo menu de pausa não fecha a loja depois que ele já foi concluído.
+- Novo painel do tutorial: textos maiores, grupos de etapas (Básico, Preparo, Pedido, Forno, Entrega, Gestão), barra de progresso, teclas em destaque, animação de entrada e selo "Etapa concluída".
+- Destaque pulsante no HUD citado pelo passo e marcador 3D flutuante sobre rolo, forno, balcão, computador e recebimento.
+- Botão "Pular tutorial" agora pede um segundo clique de confirmação.
+- Com o Painel Financeiro/Administração abertos, o guia vira uma faixa compacta no topo e deixa de cobrir botões como CONFIRMAR COMPRA.
+- O marcador 3D agora acompanha cada ação: área de preparo, rolo, massa, potes de molho/muçarela/coberturas pedidas, pá, forno, cortador, bancada de finalização, caixa, balcão, computador e recebimento.
+- Nova **tela inicial em tela cheia** com CONTINUAR (mostra dia, saldo e reputação salvos; desativado se não há save) e NOVO JOGO. Se houver progresso salvo, NOVO JOGO abre um aviso mostrando o que será apagado; ao confirmar, o save (economia, relógio, administração, reputação e tutorial) é apagado e a página recarrega com tudo zerado. Código em `js/saveGame.js`.
+- O recebimento de mercadorias agora fica **na frente da pizzaria**, ao lado da porta (x ≈ 3,1; z ≈ 14,5): chega uma caixa por ingrediente, com a imagem (emoji) dele na frente. O tutorial leva o jogador até lá.
+- No passo do forno, o guia vira um cartão compacto no canto inferior esquerdo e não cobre mais o painel do forno.
+- O computador da pizzaria foi movido para a parede esquerda da cozinha, logo depois da divisória (x ≈ -4,53; z ≈ 3,1), virado para o centro da cozinha.
+
+
+## Ajuste de disposição — computador e geladeira
+- O terminal administrativo foi transferido para a parede do fundo da cozinha, no local indicado para o computador.
+- A geladeira alta foi movida para o canto onde ficava o terminal, junto à parede direita.
+- As áreas de interação e colisão acompanham as novas posições. O acabamento visual das melhorias da geladeira também foi reposicionado.
+- A bancada de preparo e o freezer lateral permanecem nas posições da revisão anterior.
+
+
+## Correção visual — bancada de preparo restaurada
+- A bancada de madeira, o tampo de aço, a tábua de pizza, os utensílios e os pontos de colisão permanecem iguais à disposição da versão 0.9.0.
+- O freezer que havia sido colocado muito próximo à frente da bancada foi reposicionado para a lateral esquerda da cozinha, junto à área de armazenamento.
+- A área de interação do freezer acompanha a nova posição, mantendo o acesso ao estoque sem bloquear a fabricação das pizzas.
+
+## Versão 0.10.2 — Tutorial prático guiado, administração e expansão
+
+### Estoque físico e consumo durante a fabricação
+- Criado `js/inventory.js` com os oito ingredientes que já existiam no jogo: molho, muçarela, pepperoni, calabresa, cogumelos, azeitonas, pimentão e bacon. Cada item tem quantidade em gramas, mínimo, capacidade, custo médio de aquisição e qualidade média do lote.
+- A cozinha conserva geladeira, freezer físico, prateleiras e caixas de recebimento. Geladeira, freezer e prateleiras abrem a mesma consulta integrada de estoque.
+- O estoque inicial funciona como carga de abertura da pizzaria. Molho e muçarela são consumidos ao preencher novas células da pizza; coberturas são consumidas à medida que cada peça é colocada. O jogador não consegue consumir além do disponível e a cobertura não avança no medidor quando o ingrediente acaba.
+- O painel exibe estoque disponível, mínimo recomendado, capacidade, qualidade, custo médio, reserva para entregas e alertas de nível baixo/esgotado. O relatório financeiro também discrimina consumo, energia, manutenção de equipamentos e folha de pagamento. Geladeira e prateleiras também abrem a aba de estoque por interação no cenário.
+- A capacidade combina equipamento de refrigeração e bônus do auxiliar. Não há estoque negativo.
+
+### Fornecedores, compras e recebimento
+- Criado `js/suppliers.js` com três fornecedores fictícios: Distribuidora Econômica (mais barata, mínimo de três pacotes e entrega lenta), Distribuidora Express (pedido de um pacote e entrega rápida) e Fornecedor Premium (preço maior e qualidade superior).
+- O jogador escolhe um fornecedor e pode montar um único pedido com vários ingredientes e quantidades. O painel mostra o subtotal de cada item e o total geral antes da confirmação. Compra sem saldo ou sem capacidade reservada é recusada.
+- A compra desconta dinheiro no momento da confirmação e reserva o espaço para a mercadoria em trânsito. O estoque não aumenta antes da chegada. Quando o prazo termina, caixas aparecem na área física de recebimento; o jogador precisa ir até elas e pressionar E para guardar os itens.
+- O recebimento pré-valida a capacidade de todas as mercadorias prontas, evitando que uma entrega seja parcialmente adicionada e duplicada numa nova tentativa.
+
+### Qualidade dos lotes e contabilidade de estoque
+- Os lotes Econômico, Padrão e Premium possuem pontuações de qualidade diferentes. Ao misturar lotes, o inventário calcula uma média ponderada pela quantidade. Essa qualidade compõe a avaliação da pizza, sem substituir a receita correta, cobertura, cozimento, corte ou atendimento.
+- A compra do estoque é registrada como aquisição de ativo e reduz o caixa, mas não entra imediatamente como despesa operacional. O custo do ingrediente passa a compor o custo das mercadorias vendidas no momento em que é realmente consumido. Assim, a compra e o consumo não são cobrados duas vezes.
+- O custo fixo da massa continua sendo reconhecido na venda da pizza. Ingredientes desperdiçados em uma preparação descartada permanecem como custo de consumo, mesmo sem venda.
+
+### Equipamentos, manutenção e equipe
+- Criado `js/upgrades.js`: forno profissional/industrial reduz o tempo de preparo, geladeira intermediária/avançada amplia a capacidade por ingrediente e bancada ampliada/profissional reduz o deslocamento necessário do rolo. As melhorias também recebem acabamentos físicos adicionais no ambiente 3D.
+- Forno, geladeira e bancada sofrem desgaste gradual conforme a produção. A aba Equipamentos mostra condição e valor de manutenção; o reparo restaura a condição e é lançado no sistema financeiro.
+- Criado `js/staff.js` com Atendente, Pizzaiolo e Auxiliar. Cada cargo fornece bônus passivos nesta versão: mais paciência para clientes, preparo mais eficiente ou capacidade de armazenamento. Contratação e demissão são salvas; salários são lançados uma vez ao fechar cada expediente ativo. A contratação é bloqueada quando o caixa não cobre o primeiro salário e o fechamento é impedido se não houver saldo para a folha.
+
+### Personalização e painel administrativo
+- Criado `js/management.js`, que coordena estoque, fornecedores, melhorias, equipe, personalizações e salvamento.
+- O terminal físico da pizzaria e a opção **ADMINISTRAÇÃO DA PIZZARIA** no menu de pausa abrem o painel com Visão geral, Estoque, Fornecedores, Equipamentos, Funcionários e Personalização.
+- Cinco decorações compráveis são instaladas como objetos 3D e reaparecem após carregar o jogo. A interface também apresenta a estrutura de futuras expansões de cozinha, salão e pátio; as grandes reformas continuam planejadas para atualizações posteriores.
+- A área de recebimento é ativada somente quando há mercadorias prontas. Geladeira e prateleiras podem ser usadas para abrir diretamente a consulta de estoque.
+
+### Salvamento e compatibilidade
+- Os dados de administração são salvos separadamente na chave versionada `pizzaMaster3D.management.v1`. O save financeiro `pizzaMaster3D.economy.v1` e a reputação `pizzaMaster3D.reputation.v1` da versão 0.9.0 são preservados; ao iniciar a 0.10.1 pela primeira vez, o inventário e os equipamentos recebem valores iniciais sem apagar saldo, histórico ou reputação.
+- O salvamento inclui quantidades, custo médio, qualidade, frações de centavo acumuladas, compras, entregas pendentes, upgrades, condição dos equipamentos, funcionários, folha já paga e personalizações.
+- Dados ausentes ou corrompidos retornam a valores iniciais seguros. O salvamento é atualizado periodicamente e antes de sair da página.
+
+### Verificação da versão 0.10.2
+- `npm test`: 27 testes automatizados aprovados, incluindo consumo real e bloqueio de estoque insuficiente, contabilização sem duplicidade, compra e reserva de capacidade, recebimento físico, limite de saldo, qualidade de lotes, upgrades, manutenção, funcionários, folha, decoração, persistência e compatibilidade com saves da 0.9.0.
+- Sintaxe dos módulos JavaScript, imports locais, estrutura HTML e caminhos dos assets foram verificados estaticamente.
+- A execução visual completa em navegador/WebGL não foi confirmada nesta sessão. O painel, a interação com geladeira/prateleiras, as caixas de recebimento e a aparência dos upgrades devem ser conferidos pelo Live Server.
+
+---
+
+# Pizza Master 3D — v0.9.0
+
+## Versão 0.9.0 — Sistema financeiro, economia e reputação
+
+### Dinheiro, vendas e pagamentos
+- Criado `js/economy.js` como fonte central de saldo, vendas, gorjetas, custos de ingredientes, despesas operacionais, lucro, transações, histórico de vendas e fechamento de expediente.
+- Saldo inicial de R$ 500,00. Os valores são armazenados em centavos e exibidos com formatação brasileira.
+- Tabela de preços por receita: Pepperoni R$ 32,00; Calabresa R$ 30,00; Vegetariana R$ 34,00; Especial R$ 42,00; Da Casa R$ 38,00; Suprema R$ 44,00.
+- O pagamento só é processado depois da entrega válida da caixa ao pedido ativo. A qualidade final ajusta o valor recebido; cada ID de pedido é registrado como pago e guardado em uma lista persistente para impedir duplicidade.
+- Gorjetas são independentes das vendas e têm chance variável apenas para avaliações altas. Qualidade e paciência restante influenciam a chance e o valor.
+- O custo dos ingredientes usa a cobertura de molho e queijo e as quantidades reais de coberturas registradas no snapshot da pizza. Ingredientes extras ou desperdício aumentam o custo do pedido.
+
+### Despesas e fechamento de expediente
+- Na versão 0.9.0, os custos eram reconhecidos na entrega; desde a 0.10.1, os ingredientes do estoque são reconhecidos no consumo real durante o preparo, e o custo fixo da massa continua na venda.
+- Energia elétrica e manutenção são registradas no fechamento manual do expediente. Há uma parcela fixa diária e um adicional calculado pelo tempo real de forno ativo.
+- O fechamento gera um relatório com quantidade de pedidos, faturamento, gorjetas, custo dos ingredientes, despesas operacionais, lucro líquido, saldo final e reputação.
+- O fechamento não apaga o saldo acumulado. Um expediente sem atividade não gera cobrança; fechar novamente após o fechamento não duplica as despesas do dia anterior.
+- Lucro líquido segue: vendas + gorjetas − custos dos ingredientes − despesas operacionais.
+
+### Reputação e influência sobre o negócio
+- Criado `js/reputation.js` com reputação de 0 a 100, estrelas, média de avaliações, histórico e persistência própria.
+- Cada avaliação concluída altera a reputação por média móvel ponderada de 6%, evitando mudanças bruscas causadas por um único cliente.
+- A reputação influencia gradualmente a frequência de chegada de novos clientes e a paciência inicial, sem impedir a continuidade do jogo.
+
+### Painel financeiro
+- Opção **PAINEL FINANCEIRO** adicionada ao menu de pausa (ESC).
+- O painel mostra saldo, faturamento do expediente, gorjetas, custo dos ingredientes, despesas operacionais, lucro diário e acumulado, reputação, média de avaliações, pedidos vendidos, receita mais vendida, histórico de vendas, despesas, evolução da reputação e relatórios anteriores.
+- O painel inclui a ação **FECHAR EXPEDIENTE E REGISTRAR DESPESAS**. O relatório é calculado a partir das movimentações reais registradas.
+- O HUD também mostra saldo e reputação; o painel de pedidos informa o preço da receita solicitada.
+
+### Salvamento e compatibilidade
+- Economia salva em `localStorage` na chave versionada `pizzaMaster3D.economy.v1`; reputação salva separadamente em `pizzaMaster3D.reputation.v1`.
+- Dados ausentes ou inválidos são recuperados com valores padrão seguros. O sistema não sobrescreve o salvamento de outros sistemas do jogo.
+- O saldo, transações, vendas, gorjetas, custos, despesas, relatórios, IDs de pedidos pagos e reputação continuam salvos entre sessões.
+- Mantidos os módulos de clientes, fila, portas, fabricação, forno, corte em oito fatias, embalagem, entrega, cidade, modelos, controles e menu da versão 0.8.0. Nenhuma dependência foi adicionada.
+
+### Verificação da versão 0.9.0
+- Sintaxe dos módulos JavaScript, JSON do `package.json`, imports relativos, IDs do HTML e caminhos locais foram verificados.
+- Testes automatizados em Node (`npm test`) validaram o saldo inicial, cálculo de venda, gorjeta, custo de ingredientes, bloqueio de pagamento duplicado inclusive após reload, fechamento de expediente, persistência entre instâncias, recuperação de armazenamento corrompido, atualização gradual da reputação e integração do callback de conclusão de pedido.
+- A execução visual completa em navegador/WebGL não foi confirmada nesta sessão. A interface financeira e o ciclo completo de atendimento devem ser conferidos no Live Server.
+
+---
+
+# Pizza Master 3D — v0.8.0
+
+## Versão 0.8.0 — Clientes NPC, pedidos e atendimento
+
+### Clientes e circulação
+- Criado `js/customers.js` para gerenciar até quatro clientes simultâneos usando clones esqueléticos dos dez modelos GLB que `js/city.js` já carrega para os pedestres. Os recursos dos modelos são compartilhados; cada cliente possui seu próprio `AnimationMixer`.
+- Clientes chegam pela calçada frontal, atravessam o pátio e a porta automática, caminham até uma fila de quatro posições no lado dos clientes do balcão, recebem a caixa, reagem à avaliação e saem pela mesma rota.
+- Animações de caminhada usam os clips `Walk`, `Walking` ou nomes equivalentes disponíveis no GLB. Em espera, a caminhada para; clips Idle existentes e movimentos suaves de cabeça/postura são usados quando disponíveis. Personagens provisórios são utilizados como fallback se nenhum modelo carregado estiver disponível.
+- A porta automática agora considera as posições dos NPCs e mantém o vão livre durante a entrada e a saída. Os clientes são atualizados somente durante a partida; o menu de pausa com ESC congela a simulação.
+
+### Pedidos, painel e avaliações
+- Criado `js/orders.js` com receitas aleatórias compostas por molho, muçarela e coberturas reais (`pepperoni`, `calabresa`, `mushroom`, `olive`, `pepper`, `bacon`). Nenhum novo ingrediente foi adicionado.
+- A fila tem limite de quatro clientes, incluindo o cliente em atendimento. Cada pedido possui identificador exclusivo, tempo de espera, paciência e status de preparo. A paciência diminui desde a chegada do cliente e influencia a avaliação.
+- Novo painel compacto mostra pedido atual, ingredientes, tempo, paciência e quantidade na fila; uma pequena avaliação pós-entrega mostra estrelas e os critérios de ingredientes, cobertura, cozimento, corte e tempo. O HUD e o menu de controles anteriores foram preservados.
+
+### Integração com a fabricação e entregas repetidas
+- `js/pizza.js` mantém o fluxo original: abrir massa, molho, queijo, coberturas, forno, pá, corte em oito fatias, embalagem e entrega. O pedido é associado à caixa e uma caixa sem vínculo ou vinculada a outro pedido é recusada.
+- A avaliação compara as coberturas solicitadas com os IDs realmente registrados na pizza, cobertura, cozimento, oito fatias embaladas e tempo de atendimento.
+- Após a entrega, a bancada, massa, caixa, máscaras de progresso e estado do forno são reiniciados para o próximo pedido. Geometrias e materiais gerados para fatias e marcas de corte são liberados sem descartar recursos compartilhados. Materiais da massa são isolados por ciclo para evitar que o cozimento anterior altere a próxima pizza.
+- `js/main.js` integra clientes e pedidos ao loop de atualização, e ambos pausam quando o jogador abre o menu com ESC.
+
+### Compatibilidade e execução
+- Versão, título da página e HUD atualizados para 0.8.0. O `package.json` mantém o comando `npm start` e não adiciona dependências.
+- Para executar: extraia o ZIP, abra a pasta `pizza-master-3d` no VS Code e inicie `index.html` com Live Server. O navegador precisa acessar o CDN do Three.js declarado no import map.
+
+### Verificação da versão 0.8.0
+- Sintaxe dos módulos JavaScript, JSON, imports relativos, existência dos dez modelos de personagens e referências HTML verificadas estaticamente.
+- A execução visual completa em navegador/WebGL não foi confirmada nesta sessão. A movimentação dos clientes dentro da cena, o percurso junto a móveis e o ciclo completo de fabricação/entrega devem ser conferidos no Live Server.
+
+---
 
 ## Correção de pedestres e substituição das árvores — revisão 0.7.0
 - Caminhos dos GLBs resolvidos relativamente ao módulo `js/city.js`, de modo que a localização da pasta aberta no Live Server não altere os caminhos dos assets.
@@ -279,3 +429,16 @@ Abra `index.html` com um servidor local (por exemplo, Live Server).
 - Os modelos são carregados localmente de `assets/models/` com `GLTFLoader`, clonados de forma segura para personagens com esqueleto e normalizados para dimensões coerentes no cenário.
 - Caso um arquivo GLB falhe ao carregar, a cena mantém os personagens e veículos procedurais de reserva, evitando interromper a inicialização.
 - Créditos e organização dos arquivos estão em `assets/models/README.md`.
+
+## Tutorial inicial e relógio do jogo — versão 0.10.1
+
+Na primeira inicialização, o jogo abre automaticamente um tutorial em nove etapas. Ele explica movimentação, interações, fabricação, forno, corte em oito fatias, clientes, pedidos, economia, estoque, fornecedores, administração e fechamento do expediente. O tutorial pode ser pulado e reaberto pelo menu de pausa em **Tutorial do jogo**.
+
+O HUD exibe o dia do expediente, o dia da semana e o horário da pizzaria. O relógio começa às 08:00 e avança um minuto do jogo por segundo real enquanto a partida está ativa, até 23:59. Ao atingir esse horário, o jogo orienta o jogador a fechar o expediente pelo painel financeiro. Menus e pausa congelam o relógio. O fechamento válido do expediente avança o número do dia e reinicia o horário às 08:00. O horário é salvo em `localStorage` separadamente dos dados financeiros e administrativos.
+
+
+## Tutorial prático guiado — versão 0.10.2
+
+O tutorial deixou de ser uma sequência de telas explicativas. Ele acontece durante a partida e avança automaticamente quando o jogador conclui ações reais. O percurso orienta a movimentação, o recebimento do primeiro pedido, a retirada das ferramentas, a abertura da massa, aplicação de molho e queijo, coberturas corretas, forno, corte em oito fatias, embalagem e entrega. Depois, conduz o jogador pelos painéis financeiro e administrativo, incluindo estoque, fornecedores, equipamentos, funcionários e personalização.
+
+O guia permanece discreto na tela, informa a tarefa atual e oferece dicas contextuais. Pode ser pulado ou reaberto pelo menu de pausa. As etapas de produção são verificadas pelos estados reais da pizza e do pedido; as etapas administrativas são verificadas pela abertura dos painéis e seleção das respectivas abas.
