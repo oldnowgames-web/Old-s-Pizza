@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#17120f" />
+  <title>Pizza Master 3D — v0.7.0</title>
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main id="game-container" aria-label="Pizza Master 3D">
+    <div id="vignette" class="vignette"></div>
+
+    <div id="loading-screen" class="screen-layer">
+      <div class="loading-card">
+        <div class="brand-mark">PM<span>3D</span></div>
+        <p>PREPARANDO A COZINHA</p>
+        <div class="loading-track"><div id="loading-progress"></div></div>
+      </div>
+    </div>
+
+    <div id="start-screen" class="screen-layer hidden">
+      <div class="start-card">
+        <div class="eyebrow">SIMULADOR DE PIZZARIA</div>
+        <h1>PIZZA <span>MASTER</span><small>3D</small></h1>
+        <p class="start-description">Sua cozinha está pronta. Prepare sua primeira pizza do zero.</p>
+        <div class="start-features"><span><b>🍕</b>Prepare</span><span><b>🔥</b>Asse</span><span><b>🔪</b>Corte</span><span><b>📦</b>Embale</span></div>
+        <button id="start-button" class="primary-button">ENTRAR NA PIZZARIA <span>→</span></button>
+        <div class="start-tip">Clique para capturar o mouse · ESC para abrir o menu</div>
+      </div>
+    </div>
+
+    <div id="pause-screen" class="screen-layer hidden">
+      <div class="pause-card">
+        <section id="pause-main-view">
+          <div class="eyebrow">PIZZA MASTER 3D</div>
+          <h2>MENU DO JOGO</h2>
+          <p>O que deseja fazer?</p>
+          <div class="pause-actions">
+            <button id="resume-button" class="primary-button">CONTINUAR <span>→</span></button>
+            <button id="controls-button" class="secondary-button">CONTROLES</button>
+          </div>
+        </section>
+
+        <section id="controls-menu-view" class="hidden" aria-label="Controles do jogo">
+          <div class="eyebrow">GUIA DO JOGADOR</div>
+          <h2>CONTROLES</h2>
+          <p>Consulte os comandos da pizzaria quando precisar.</p>
+          <div class="controls-sections">
+            <div class="controls-group">
+              <h3>Movimentação</h3>
+              <div class="control-row"><div class="control-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div><span>Andar pela pizzaria</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>MOUSE</kbd></div><span>Olhar ao redor</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>SHIFT</kbd></div><span>Correr</span></div>
+            </div>
+            <div class="controls-group">
+              <h3>Objetos e ferramentas</h3>
+              <div class="control-row"><div class="control-keys"><kbd>CLIQUE</kbd></div><span>Pegar objetos e usar ferramentas</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>E</kbd></div><span>Interagir, soltar ou confirmar ações</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>← ↑ ↓ →</kbd></div><span>Ajustar a posição do objeto segurado</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>SHIFT</kbd><kbd>+</kbd><kbd>SETAS</kbd></div><span>Fazer ajustes maiores</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>SCROLL</kbd></div><span>Aproximar ou afastar o objeto</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>PGUP</kbd><kbd>PGDN</kbd></div><span>Ajustar a distância do objeto</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>HOME</kbd></div><span>Centralizar o objeto segurado</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>R</kbd></div><span>Girar o objeto</span></div>
+            </div>
+            <div class="controls-group">
+              <h3>Preparo da pizza</h3>
+              <div class="control-row"><div class="control-keys"><kbd>CLIQUE + MOVER</kbd></div><span>Usar rolo, molho, queijo e coberturas</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>4 CLIQUES</kbd></div><span>Cortar a pizza em 8 fatias</span></div>
+              <div class="control-row"><div class="control-keys"><kbd>[</kbd><kbd>]</kbd></div><span>Diminuir ou aumentar a temperatura mirando no forno</span></div>
+            </div>
+            <div class="controls-group">
+              <h3>Menu</h3>
+              <div class="control-row"><div class="control-keys"><kbd>ESC</kbd></div><span>Abrir o menu e pausar o jogo</span></div>
+            </div>
+          </div>
+          <button id="back-to-pause-button" class="secondary-button controls-back-button">VOLTAR AO MENU</button>
+        </section>
+      </div>
+    </div>
+
+    <div id="hud" class="hud hidden">
+      <div class="hud-brand"><span class="mini-mark">P</span><div><strong>PIZZA MASTER</strong><small>EXPANSÃO URBANA • DIA 01 • V0.7.0</small></div></div>
+      <div class="hud-status"><span class="status-dot"></span> PIZZARIA ABERTA</div>
+    </div>
+
+    <div id="crosshair" class="crosshair hidden"><span></span><i></i></div>
+
+    <div id="interaction-prompt" class="interaction-prompt hidden">
+      <div class="key-hint">E</div>
+      <div><strong id="interaction-title">Estação de preparo</strong><small id="interaction-subtitle">Interagir</small></div>
+    </div>
+
+    <section id="pizza-progress-panel" class="pizza-progress-panel hidden" aria-label="Progresso da pizza">
+      <div class="panel-heading"><span class="panel-icon">🍕</span><div><strong>PRIMEIRA PIZZA</strong><small>ETAPAS DE PREPARO</small></div></div>
+      <div class="pizza-step"><div class="step-label"><span>01 · Abrir a massa (vai e volta)</span><b id="progress-rolled">0%</b></div><div class="progress-track"><div id="bar-rolled" class="progress-fill"></div></div></div>
+      <div class="pizza-step"><div class="step-label"><span>02 · Espalhar molho</span><b id="progress-sauce">0%</b></div><div class="progress-track"><div id="bar-sauce" class="progress-fill"></div></div></div>
+      <div class="pizza-step"><div class="step-label"><span>03 · Adicionar queijo</span><b id="progress-cheese">0%</b></div><div class="progress-track"><div id="bar-cheese" class="progress-fill"></div></div></div>
+      <div class="pizza-step"><div class="step-label"><span>04 · Cobrir com ingredientes</span><b id="progress-toppings">0%</b></div><div class="progress-track"><div id="bar-toppings" class="progress-fill"></div></div></div>
+      <p class="panel-note">Passe as coberturas em faixas, preenchendo toda a superfície. Cada etapa deve alcançar 100% da superfície para levar ao forno.</p>
+    </section>
+
+    <section id="oven-panel" class="oven-panel hidden" aria-label="Painel do forno">
+      <div class="oven-panel-heading"><span>🔥</span><div><strong>FORNO A LENHA</strong><small id="oven-state">AGUARDANDO PIZZA</small></div></div>
+      <div class="oven-readings">
+        <div><small>ALVO</small><strong id="oven-temp-target">230°C</strong></div>
+        <div><small>ATUAL</small><strong id="oven-temp-current">230°C</strong></div>
+        <div><small>TEMPO</small><strong id="oven-timer">--:--</strong></div>
+      </div>
+      <div class="oven-progress-track"><div id="oven-progress-bar"></div></div>
+      <div class="oven-panel-footer"><span id="oven-door-status">PORTA FECHADA</span><span> [ / ] TEMPERATURA</span></div>
+    </section>
+
+    <section id="finishing-panel" class="finishing-panel hidden" aria-label="Finalização da pizza">
+      <div class="finishing-heading"><span>📦</span><div><strong>FINALIZAÇÃO</strong><small id="finish-status">AGUARDANDO PIZZA</small></div></div>
+      <div class="finishing-row"><span>Quantidade fixa</span><strong id="finish-slices">8</strong></div>
+      <div class="finishing-row"><span>Cortes realizados</span><strong id="finish-cuts">0 / 4</strong></div>
+      <div class="finishing-track"><div id="finish-cuts-bar"></div></div>
+      <div class="finishing-row"><span>Fatias na caixa</span><strong id="finish-packed">0 / 8</strong></div>
+      <div class="finishing-track"><div id="finish-packed-bar"></div></div>
+      <p id="finish-help">Retire a pizza do forno e leve-a à bancada de finalização.</p>
+    </section>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+
+
+    <div id="error-screen" class="screen-layer hidden">
+      <div class="pause-card error-card">
+        <h2>Não foi possível iniciar</h2>
+        <p id="error-message">Verifique se seu navegador suporta WebGL.</p>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

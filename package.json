@@ -1,0 +1,9 @@
+{
+  "name": "pizza-master-3d",
+  "version": "0.7.0",
+  "private": true,
+  "description": "Simulador de pizzaria 3D com rua frontal explorável, pedestres animados e veículos GLB com rodas giratórias",
+  "scripts": {
+    "start": "npx serve ."
+  }
+}
